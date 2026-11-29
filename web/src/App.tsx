@@ -312,6 +312,10 @@ export default function App() {
         )}
       </main>
 
+      <footer className="text-center text-xs text-dim">
+        Build {new Date(__BUILD_TIME__).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+      </footer>
+
       {/* Phones: bottom tab bar within thumb reach */}
       <nav
         aria-label="Sections"

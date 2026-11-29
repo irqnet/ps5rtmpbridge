@@ -33,6 +33,8 @@ The backend ([`server/`](server)) is Node.js 22 + TypeScript (Fastify). It super
 3. Deploy. Dockhand builds `ps5rtmpbridge:local` from the `Dockerfile`. The first build compiles libchiaki and takes a few minutes; later builds reuse the cached layers.
 4. Open `http://<docker-host>:8088`.
 
+**Updating:** redeploy the stack in Dockhand. `pull_policy: build` in `docker-compose.yml` makes every deploy rebuild the image from the current Git state. The footer of the web UI shows when the running UI was built, so you can check that the update arrived. If an older checkout of the stack lacks `pull_policy: build`, rebuild once by hand (`docker compose up -d --build`, or remove the `ps5rtmpbridge:local` image and deploy again).
+
 The same works with plain Docker: `docker compose up -d --build`.
 
 The stack uses `network_mode: host`. That is what makes broadcast discovery work and lets the bridge push to a Restreamer on the same machine at `rtmp://127.0.0.1:1935`. A bridge-network variant (with the Remote Play ports) is commented out in `docker-compose.yml`. In that mode, enter the PS5 IP manually.
