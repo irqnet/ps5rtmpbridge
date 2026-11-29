@@ -33,6 +33,7 @@ services:
       PORT: "8088"              # web UI / API port (Restreamer uses 8080)
       TZ: Europe/Berlin
       APP_PASSWORD: ""          # set to require a password for the web UI
+      # API_TOKEN: ""           # bearer token for API clients such as Home Assistant
       # AUTH_TRUST_HEADER: Cf-Access-Authenticated-User-Email
       #   Trust an identity header set by your reverse proxy / Cloudflare Access.
       #   Only use this when the port is NOT reachable without the proxy.

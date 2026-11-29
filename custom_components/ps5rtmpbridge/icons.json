@@ -1,0 +1,74 @@
+{
+  "entity": {
+    "sensor": {
+      "state": {
+        "default": "mdi:broadcast",
+        "state": {
+          "idle": "mdi:broadcast-off",
+          "error": "mdi:alert-circle",
+          "streaming": "mdi:broadcast"
+        }
+      },
+      "console_state": {
+        "default": "mdi:sony-playstation"
+      },
+      "running_app": {
+        "default": "mdi:gamepad-variant"
+      },
+      "output_fps": {
+        "default": "mdi:filmstrip"
+      },
+      "remote_play_fps": {
+        "default": "mdi:filmstrip"
+      },
+      "resolution": {
+        "default": "mdi:monitor-screenshot"
+      },
+      "dropped_frames": {
+        "default": "mdi:filmstrip-off"
+      },
+      "frames_lost": {
+        "default": "mdi:filmstrip-off"
+      },
+      "codec": {
+        "default": "mdi:video-box"
+      },
+      "output_restarts": {
+        "default": "mdi:restart"
+      },
+      "reconnect_attempt": {
+        "default": "mdi:connection"
+      },
+      "system_version": {
+        "default": "mdi:information-outline"
+      }
+    },
+    "binary_sensor": {
+      "rtmp_connected": {
+        "default": "mdi:access-point-network"
+      },
+      "remote_play_connected": {
+        "default": "mdi:sony-playstation"
+      },
+      "paired": {
+        "default": "mdi:link-variant"
+      }
+    },
+    "switch": {
+      "stream": {
+        "default": "mdi:broadcast",
+        "state": {
+          "off": "mdi:broadcast-off"
+        }
+      }
+    },
+    "button": {
+      "wake": {
+        "default": "mdi:power"
+      },
+      "restart_output": {
+        "default": "mdi:access-point-network"
+      }
+    }
+  }
+}

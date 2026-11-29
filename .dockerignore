@@ -7,3 +7,7 @@ data
 .env
 *.md
 !README.md
+custom_components
+tests
+hacs.json
+pytest.ini
