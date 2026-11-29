@@ -31,16 +31,19 @@ const btn: Record<BtnVariant, string> = {
 
 export function Button({
   variant = "outline",
+  size = "md",
   busy = false,
   className = "",
   children,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant; busy?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant; size?: "md" | "lg"; busy?: boolean }) {
+  // md: 44 px touch target on phones, compact on desktop. lg: thumb-sized primary action.
+  const sizeCls = size === "lg" ? "min-h-13 rounded-xl px-5 text-base" : "min-h-11 rounded-lg px-4 py-2 text-sm sm:min-h-0";
   return (
     <button
       {...rest}
       disabled={rest.disabled || busy}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-[filter,background-color] disabled:cursor-not-allowed disabled:opacity-45 ${btn[variant]} ${className}`}
+      className={`inline-flex touch-manipulation items-center justify-center gap-2 font-medium transition-[filter,background-color] select-none active:brightness-90 disabled:cursor-not-allowed disabled:opacity-45 ${sizeCls} ${btn[variant]} ${className}`}
     >
       {busy && <span className="size-3.5 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" />}
       {children}
@@ -61,7 +64,8 @@ export function Field({ label, hint, children, id }: { label: string; hint?: Rea
 }
 
 const inputCls =
-  "w-full rounded-lg border border-rule bg-ink px-3 py-2 text-sm text-fg placeholder:text-dim/60 focus:border-signal focus:outline-none";
+  // 16 px text on phones stops iOS from zooming into fields; 48 px tall for thumbs
+  "w-full min-h-12 rounded-lg border border-rule bg-ink px-3 py-2.5 text-base text-fg placeholder:text-dim/60 focus:border-signal focus:outline-none sm:min-h-0 sm:py-2 sm:text-sm";
 
 export function TextInput({ label, hint, mono, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: ReactNode; mono?: boolean }) {
   const id = useId();
@@ -96,8 +100,8 @@ export function Toggle({ label, hint, checked, onChange }: { label: string; hint
   const id = useId();
   return (
     <div className="flex items-start justify-between gap-4">
-      <div>
-        <label htmlFor={id} className="text-sm font-medium">
+      <div className="min-w-0">
+        <label htmlFor={id} className="block py-1 text-sm font-medium sm:py-0">
           {label}
         </label>
         {hint && <p className="mt-0.5 text-xs leading-relaxed text-dim">{hint}</p>}
@@ -108,9 +112,11 @@ export function Toggle({ label, hint, checked, onChange }: { label: string; hint
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors ${checked ? "bg-signal" : "bg-rule"}`}
+        className={`relative mt-0.5 h-8 w-14 shrink-0 touch-manipulation rounded-full transition-colors sm:h-6 sm:w-11 ${checked ? "bg-signal" : "bg-rule"}`}
       >
-        <span className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white transition-transform ${checked ? "translate-x-5" : ""}`} />
+        <span
+          className={`absolute top-1 left-1 size-6 rounded-full bg-white transition-transform sm:top-0.5 sm:left-0.5 sm:size-5 ${checked ? "translate-x-6 sm:translate-x-5" : ""}`}
+        />
       </button>
     </div>
   );

@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, JSX, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { ConsoleSettings } from "./components/ConsoleSettings";
 import { Dashboard } from "./components/Dashboard";
@@ -109,6 +109,77 @@ function useLiveData(enabled: boolean) {
   return { status, logs, online, clearLogs };
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+/** "Install app": Chrome/Edge/Android fire beforeinstallprompt; iOS needs Share, then Add to Home Screen. */
+function useInstall() {
+  const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
+  const standalone =
+    window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const [iosHint, setIosHint] = useState(() => {
+    try {
+      return ios && !standalone && localStorage.getItem("ps5rb.ioshint") !== "0";
+    } catch {
+      return ios && !standalone;
+    }
+  });
+  useEffect(() => {
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferred(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => setDeferred(null);
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+  const install = async () => {
+    if (!deferred) return;
+    await deferred.prompt();
+    await deferred.userChoice.catch(() => undefined);
+    setDeferred(null);
+  };
+  const dismissIosHint = () => {
+    setIosHint(false);
+    try {
+      localStorage.setItem("ps5rb.ioshint", "0");
+    } catch {
+      /* ignore */
+    }
+  };
+  return { canInstall: !!deferred && !standalone, install, iosHint, dismissIosHint };
+}
+
+const tabIcons: Record<Tab, JSX.Element> = {
+  dashboard: (
+    <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <circle cx="12" cy="12" r="3.2" />
+      <path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4" strokeLinecap="round" />
+    </svg>
+  ),
+  console: (
+    <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <path d="M7 9.5h3M8.5 8v3" strokeLinecap="round" />
+      <circle cx="15.5" cy="9" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="17" cy="11" r="0.9" fill="currentColor" stroke="none" />
+      <path d="M4.5 7.5c.6-1.6 2-2.5 3.7-2.5h7.6c1.7 0 3.1.9 3.7 2.5l1.7 5.6c.6 2-1.6 3.6-3.2 2.3l-2.2-1.9H8.2L6 15.4c-1.6 1.3-3.8-.3-3.2-2.3z" strokeLinejoin="round" />
+    </svg>
+  ),
+  output: (
+    <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <path d="M4 12h11M11 7l5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M19 5v14" strokeLinecap="round" />
+    </svg>
+  ),
+};
+
 function readTab(): Tab {
   const h = window.location.hash.replace("#", "");
   return h === "console" || h === "output" ? h : "dashboard";
@@ -120,6 +191,7 @@ export default function App() {
   const [tab, setTabState] = useState<Tab>(readTab);
   const authed = !!session?.authenticated;
   const { status, logs, online, clearLogs } = useLiveData(authed);
+  const { canInstall, install, iosHint, dismissIosHint } = useInstall();
 
   const loadSession = useCallback(async () => {
     try {
@@ -169,13 +241,17 @@ export default function App() {
   ];
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-4 py-5 sm:px-6 lg:px-8">
+    <div
+      className={`mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-4 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 md:pb-8 lg:px-8 ${
+        tab === "dashboard" ? "pb-[calc(10rem+env(safe-area-inset-bottom))]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
+      }`}
+    >
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Tally tone={live ? "live" : status?.state === "error" ? "error" : status && status.state !== "idle" ? "standby" : "off"} pulse={live} />
           <span className="text-lg font-semibold tracking-tight">PS5 RTMP Bridge</span>
         </div>
-        <nav aria-label="Sections" className="flex rounded-xl border border-rule bg-panel p-1">
+        <nav aria-label="Sections" className="hidden rounded-xl border border-rule bg-panel p-1 md:flex">
           {tabs.map((t) => (
             <button
               key={t.key}
@@ -187,6 +263,12 @@ export default function App() {
             </button>
           ))}
         </nav>
+        <div className="flex items-center gap-1">
+        {canInstall && (
+          <Button variant="outline" className="sm:!py-1.5" onClick={install}>
+            Install app
+          </Button>
+        )}
         {session.passwordLogin && (
           <Button
             variant="quiet"
@@ -199,7 +281,19 @@ export default function App() {
             Sign out
           </Button>
         )}
+        </div>
       </header>
+
+      {iosHint && (
+        <Notice tone="info">
+          <div className="flex items-start justify-between gap-3">
+            <span>To install this as an app: tap Share in Safari, then “Add to Home Screen”.</span>
+            <button className="-m-2 min-h-11 min-w-11 p-2 text-dim hover:text-fg" onClick={dismissIosHint} aria-label="Dismiss">
+              ✕
+            </button>
+          </div>
+        </Notice>
+      )}
 
       {!online && <Notice tone="warn">Lost the connection to the bridge. Reconnecting…</Notice>}
 
@@ -217,6 +311,24 @@ export default function App() {
           <OutputSettings config={config} save={save} />
         )}
       </main>
+
+      {/* Phones: bottom tab bar within thumb reach */}
+      <nav
+        aria-label="Sections"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-rule bg-panel pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            aria-current={tab === t.key ? "page" : undefined}
+            className={`flex h-16 touch-manipulation flex-col items-center justify-center gap-0.5 text-xs font-medium ${tab === t.key ? "text-signal" : "text-dim"}`}
+          >
+            {tabIcons[t.key]}
+            {t.label}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }

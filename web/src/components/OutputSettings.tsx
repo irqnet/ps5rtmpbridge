@@ -221,8 +221,8 @@ export function OutputSettings({ config, save }: { config: AppConfig; save: (par
         </Panel>
 
         {error && <Notice tone="error">{error}</Notice>}
-        <div className="flex items-center gap-3">
-          <Button variant="primary" onClick={submit} busy={saving}>
+        <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
+          <Button variant="primary" onClick={submit} busy={saving} className="w-full sm:w-auto">
             Save output settings
           </Button>
           {saved && <span className="text-sm text-ready">Saved. Restart the pipeline to apply.</span>}

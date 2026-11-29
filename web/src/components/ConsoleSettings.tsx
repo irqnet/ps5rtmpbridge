@@ -168,7 +168,7 @@ function Pairing({ config, onDone }: { config: AppConfig; onDone: () => void }) 
           {error && <Notice tone="error">{error}</Notice>}
           {ok && <Notice tone="ok">{ok}</Notice>}
           <div>
-            <Button variant="primary" onClick={pair} busy={busy} disabled={!host.trim() || !accountB64 || !pinOk}>
+            <Button variant="primary" className="w-full sm:w-auto" onClick={pair} busy={busy} disabled={!host.trim() || !accountB64 || !pinOk}>
               Pair PS5
             </Button>
           </div>
@@ -327,8 +327,8 @@ export function ConsoleSettings({
             mono
             hint="The 4-digit passcode the PS5 asks for when you log in. Leave empty if you don't use one."
           />
-          <div className="flex items-center gap-3">
-            <Button variant="primary" onClick={saveAll} busy={saving}>
+          <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
+            <Button variant="primary" onClick={saveAll} busy={saving} className="w-full sm:w-auto">
               Save settings
             </Button>
             {saved && <span className="text-sm text-ready">Saved. Applies from the next stream start.</span>}

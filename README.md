@@ -75,6 +75,20 @@ A second RTMP server is optional. Both are fed by FFmpeg's `tee` muxer: if the p
 - **HEVC pass-through** only works with Enhanced-RTMP servers. Classic RTMP (and most Restreamer setups) need H.264.
 - Audio is always AAC (128-256 kbit/s), since RTMP doesn't carry Opus.
 
+## Install on your phone
+
+The UI is a Progressive Web App: on a phone it has a bottom tab bar and the stream controls (start/stop, wake, restart) sit in a bar within thumb reach. To install it as an app with its own icon:
+
+- **Android (Chrome, Edge, Samsung Internet):** open the bridge and tap *Install app* in the header, or use the browser menu, *Install app* / *Add to Home screen*.
+- **iPhone/iPad (Safari):** tap *Share*, then *Add to Home Screen*.
+
+Browsers only allow installing over **HTTPS** (or `http://localhost`). A plain `http://192.168.x.x:8088` still works in the browser, but won't offer installation. Put the bridge behind HTTPS, for example:
+
+- a Cloudflare Tunnel (`https://ps5.example.com` → `http://<docker-host>:8088`), ideally with Cloudflare Access in front and `AUTH_TRUST_HEADER=Cf-Access-Authenticated-User-Email`;
+- or a reverse proxy with a certificate (Caddy, Traefik, Nginx Proxy Manager…). The live status uses Server-Sent Events on `/api/events`, so disable response buffering for that path if your proxy buffers (Nginx: `proxy_buffering off;`).
+
+The installed app only caches its own shell; status, logs and controls always come live from the bridge.
+
 ## Security
 
 The UI can pair consoles and holds your Remote Play keys, so don't expose it unprotected.
