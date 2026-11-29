@@ -86,6 +86,31 @@ function SignalChain({ status, now }: { status: Status; now: number }) {
   );
 }
 
+function Viewers({ v }: { v: NonNullable<Status["viewers"]> }) {
+  const breakdown = Object.entries(v.byProtocol)
+    .filter(([, n]) => n > 0)
+    .map(([p, n]) => `${p.toUpperCase()} ${n}`)
+    .join(", ");
+  const title = v.ok
+    ? [v.channelName && `Restreamer channel: ${v.channelName}`, breakdown, v.bandwidthKbit ? `${formatKbps(v.bandwidthKbit)} to viewers` : ""].filter(Boolean).join("\n")
+    : (v.error ?? "Restreamer not reachable");
+  return (
+    <div
+      className={`flex shrink-0 items-center gap-2.5 self-start rounded-xl border px-3.5 py-2 ${v.ok && v.count ? "border-signal/50 bg-signal/[0.07]" : "border-rule bg-raised"}`}
+      title={title}
+    >
+      <svg viewBox="0 0 24 24" className={`size-5 ${v.ok ? "text-signal" : "text-dim"}`} fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+        <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" strokeLinejoin="round" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+      <div className="flex flex-col leading-tight">
+        <span className="text-xl font-semibold tabular-nums">{v.ok && v.count !== null ? v.count : "–"}</span>
+        <span className="text-xs text-dim">{v.ok ? (v.count === 1 ? "viewer" : "viewers") : "viewers unavailable"}</span>
+      </div>
+    </div>
+  );
+}
+
 function Metric({ label, value, warn }: { label: string; value: string | number; warn?: boolean }) {
   return (
     <div className="flex flex-col gap-0.5 py-2">
@@ -129,7 +154,10 @@ export function Dashboard({ status, onNavigate }: { status: Status; onNavigate: 
       <section className="flex flex-col gap-6 rounded-2xl border border-rule bg-panel p-5 sm:p-7">
         <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
           <div className="min-w-0">
-            <h1 className={`text-4xl leading-none font-semibold tracking-tight sm:text-5xl ${live ? "text-live" : ""}`}>{word}</h1>
+            <div className="flex items-start justify-between gap-4 lg:justify-start lg:gap-6">
+              <h1 className={`text-4xl leading-none font-semibold tracking-tight sm:text-5xl ${live ? "text-live" : ""}`}>{word}</h1>
+              {s.viewers?.enabled && <Viewers v={s.viewers} />}
+            </div>
             <p className="mt-3 text-sm text-dim">
               {s.state === "reconnecting" && s.reconnect.reason
                 ? `${s.reconnect.reason}. Retrying${retryIn !== null ? ` in ${retryIn} s` : ""} (attempt ${s.reconnect.attempt}).`

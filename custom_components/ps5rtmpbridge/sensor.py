@@ -55,6 +55,26 @@ def _state_attrs(d: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _viewers(d: dict[str, Any]) -> int | None:
+    v = d.get("viewers") or {}
+    if v.get("enabled") and v.get("ok") and isinstance(v.get("count"), int):
+        return v["count"]
+    return None
+
+
+def _viewer_attrs(d: dict[str, Any]) -> dict[str, Any]:
+    v = d.get("viewers") or {}
+    by = v.get("byProtocol") or {}
+    return {
+        "channel": v.get("channelName") or v.get("channelId") or None,
+        "hls": by.get("hls"),
+        "rtmp": by.get("rtmp"),
+        "srt": by.get("srt"),
+        "bandwidth_kbit": v.get("bandwidthKbit"),
+        "error": v.get("error"),
+    }
+
+
 @dataclass(frozen=True, kw_only=True)
 class BridgeSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any]
@@ -81,6 +101,13 @@ SENSORS: tuple[BridgeSensorDescription, ...] = (
         key="running_app",
         translation_key="running_app",
         value_fn=lambda d: dig(d, "console", "runningApp") or None,
+    ),
+    BridgeSensorDescription(
+        key="viewers",
+        translation_key="viewers",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_viewers,
+        attrs_fn=_viewer_attrs,
     ),
     BridgeSensorDescription(
         key="output_bitrate",

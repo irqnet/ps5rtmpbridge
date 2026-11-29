@@ -8,6 +8,7 @@ import { discover, register } from "./bridge.js";
 import { configStore, publicConfig } from "./config.js";
 import { LogEntry, logBus } from "./logbus.js";
 import { Status, pipeline } from "./pipeline.js";
+import { RestreamerClient, RestreamerError, RestreamerMonitor } from "./restreamer.js";
 
 const PORT = parseInt(process.env.PORT ?? "8088", 10);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -15,6 +16,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = process.env.WEB_DIR ?? path.resolve(here, "../public");
 
 await configStore.load();
+const viewers = new RestreamerMonitor((v, changed) => pipeline.setViewers(v, changed));
 
 const app = Fastify({
   logger: false,
@@ -71,8 +73,28 @@ app.put("/api/config", async (req) => {
   }
   const next = await configStore.update(body);
   pipeline.refreshConsoleInfo();
+  viewers.refresh();
   logBus.app("info", "Configuration saved");
   return publicConfig(next);
+});
+
+/** Check Restreamer settings (unsaved ones from the form, or the stored ones) and list its channels. */
+app.post("/api/restreamer/test", async (req, reply) => {
+  const body = (req.body ?? {}) as { url?: string; username?: string; password?: string };
+  const stored = configStore.get().restreamer;
+  const url = (typeof body.url === "string" ? body.url : stored.url).trim().replace(/\/+$/, "").replace(/\/(api|ui)$/i, "");
+  const username = typeof body.username === "string" ? body.username.trim() : stored.username;
+  const password = typeof body.password === "string" && body.password !== "****" ? body.password : stored.password;
+  if (!/^https?:\/\/[^\s/]+(\/\S*)?$/i.test(url)) return fail(reply, 400, "Enter the Restreamer address, e.g. http://192.168.1.10:8080");
+  try {
+    const client = new RestreamerClient({ url, username, password });
+    const version = await client.version();
+    const channels = await client.channels();
+    await client.activeSessions();
+    return { ok: true, version, channels };
+  } catch (e: any) {
+    return fail(reply, e instanceof RestreamerError ? 400 : 500, e.message);
+  }
 });
 
 /* ---------------------------------------------------------------- */
@@ -248,6 +270,7 @@ if (existsSync(WEB_DIR)) {
 /* ---------------------------------------------------------------- */
 
 pipeline.init();
+viewers.start();
 
 const shutdown = async (sig: string) => {
   logBus.app("info", `${sig} received, shutting down`);

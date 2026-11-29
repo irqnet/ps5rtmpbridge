@@ -69,6 +69,17 @@ If your PS5 user has a 4-digit login passcode, enter it under *PS5 login passcod
 
 A second RTMP server is optional. Both are fed by FFmpeg's `tee` muxer: if the primary drops, the output restarts and reconnects; if the secondary drops, the primary keeps going.
 
+### Viewer count (optional)
+
+The bridge can show how many people are watching your Restreamer channel, on the dashboard and as a Home Assistant sensor. Open **Output → Viewer count from Restreamer**, switch it on and enter:
+
+- the address you open the Restreamer UI with, e.g. `http://192.168.1.10:8080` (without `/ui`),
+- the Restreamer login (username and password). The bridge logs in to the Core API (`/api/login`) and renews the token itself.
+
+*Test connection* checks the login and lists your channels. By default the bridge watches the channel whose id is in the RTMP push address (`…/<channel-id>.stream`); you can pick another channel instead.
+
+The count follows the Restreamer UI: active HLS, RTMP and SRT sessions on that channel that are currently receiving data (`GET /api/v3/session/active`). Restreamer's own processes and the bridge's push are not counted. The value is read every 10 seconds. Without this setting nothing changes.
+
 ### Video and audio choices
 
 - **Pass through** (default) forwards the PS5's video untouched: near-zero CPU, no added latency. Use H.264 on the PS5 side for this.
@@ -123,6 +134,7 @@ The UI can pair consoles and holds your Remote Play keys, so don't expose it unp
 | Button *Wake PS5*, *Restart stream*, *Restart RTMP output* | Same as the buttons in the web UI |
 | Sensor *State* | `idle`, `waking`, `connecting`, `streaming`, `reconnecting`, `stopping`, `error` (error and reconnect details as attributes) |
 | Sensor *PS5* | `ready`, `standby` (rest mode), `unreachable`, `unknown` |
+| Sensor *Viewers* | Viewers of the Restreamer channel (channel, per-protocol counts and bandwidth as attributes; unknown when the viewer count is not set up) |
 | Sensors | Running app, RTMP bitrate and frame rate, Remote Play bitrate and frame rate, resolution, dropped / lost frames, *Streaming since*, *Remote Play connected since* |
 | Binary sensors | *RTMP* and *Remote Play* connectivity, *Problem* (state is `error`) |
 | Diagnostic | Codec, output restarts, reconnect attempt, paired, PS5 system version (disabled by default) |
@@ -149,7 +161,7 @@ All endpoints are under `/api` and require authentication when enabled (session 
 | Method | Path | |
 | --- | --- | --- |
 | GET | `/health` | Health and pipeline state (public) |
-| GET | `/status` | Full status (console, session, output, reconnect) |
+| GET | `/status` | Full status (console, session, output, reconnect, viewers) |
 | GET | `/events` | SSE stream: `status` and `log` events |
 | GET/DELETE | `/logs?since=<id>` | Log backlog / clear |
 | GET/PUT | `/config` | Read / update configuration (partial updates allowed) |
@@ -158,6 +170,7 @@ All endpoints are under `/api` and require authentication when enabled (session 
 | POST | `/wake` | Wake the console and wait until it's ready |
 | POST | `/stream/start`, `/stream/stop`, `/stream/restart` | Pipeline control |
 | POST | `/stream/restart-output` | Restart only FFmpeg, keep the Remote Play session |
+| POST | `/restreamer/test` | `{ url?, username?, password? }` check the Restreamer login and list its channels |
 
 ## Development
 

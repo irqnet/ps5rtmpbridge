@@ -94,6 +94,30 @@
       "running_app": {
         "name": "Laufende App"
       },
+      "viewers": {
+        "name": "Zuschauer",
+        "unit_of_measurement": "Zuschauer",
+        "state_attributes": {
+          "channel": {
+            "name": "Kanal"
+          },
+          "hls": {
+            "name": "HLS"
+          },
+          "rtmp": {
+            "name": "RTMP"
+          },
+          "srt": {
+            "name": "SRT"
+          },
+          "bandwidth_kbit": {
+            "name": "Bandbreite zu Zuschauern"
+          },
+          "error": {
+            "name": "Fehler"
+          }
+        }
+      },
       "output_bitrate": {
         "name": "RTMP-Bitrate"
       },

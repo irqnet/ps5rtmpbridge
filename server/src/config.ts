@@ -54,6 +54,14 @@ export interface AppConfig {
     reconnectDelayMax: number; // seconds
     targets: RtmpTarget[];
   };
+  /** Optional: datarhei Restreamer (Core v16 API) to read viewer counts from */
+  restreamer: {
+    enabled: boolean;
+    url: string; // e.g. http://192.168.1.10:8080
+    username: string;
+    password: string;
+    channelId: string; // empty = taken from the RTMP target URL (…/<channel-id>.stream)
+  };
 }
 
 export function defaultConfig(): AppConfig {
@@ -76,6 +84,7 @@ export function defaultConfig(): AppConfig {
         { id: randomUUID(), name: "Secondary", enabled: false, url: "", streamKey: "", query: "" },
       ],
     },
+    restreamer: { enabled: false, url: "", username: "", password: "", channelId: "" },
   };
 }
 
@@ -159,6 +168,14 @@ export function sanitize(input: any, base: AppConfig): AppConfig {
       }));
     }
   }
+  if (input.restreamer && typeof input.restreamer === "object") {
+    const r = input.restreamer;
+    if ("enabled" in r) c.restreamer.enabled = bool(r.enabled, false);
+    if ("url" in r) c.restreamer.url = str(r.url, "", 512).replace(/\/+$/, "").replace(/\/(api|ui)$/i, "");
+    if ("username" in r) c.restreamer.username = str(r.username, "", 128);
+    if ("password" in r && r.password !== "****") c.restreamer.password = typeof r.password === "string" ? r.password.slice(0, 256) : "";
+    if ("channelId" in r) c.restreamer.channelId = str(r.channelId, "", 64).toLowerCase();
+  }
   return c;
 }
 
@@ -230,5 +247,6 @@ export function publicConfig(c: AppConfig) {
         ? { nickname: registration.nickname, serverMac: registration.serverMac, registeredAt: registration.registeredAt }
         : null,
     },
+    restreamer: { ...c.restreamer, password: c.restreamer.password ? "****" : "" },
   };
 }
