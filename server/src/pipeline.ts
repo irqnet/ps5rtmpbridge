@@ -48,6 +48,8 @@ export interface Status {
     targets: { name: string; url: string }[];
   };
   reconnect: { attempt: number; nextAt: number | null; reason: string | null };
+  /** Why the PS5 last ended a Remote Play session (as reported by the console) */
+  lastDisconnect: { at: number; reason: string; detail: string } | null;
 }
 
 const FIFO_DIR = process.env.FIFO_DIR ?? "/tmp/ps5rtmpbridge";
@@ -173,6 +175,7 @@ export class Pipeline extends EventEmitter {
     session: { active: false, connected: false, connectedSince: null, codec: "", width: 0, height: 0, fps: 0, kbps: 0, frames: 0, framesLost: 0, fecFailures: 0 },
     output: { running: false, connected: false, connectedSince: null, fps: 0, kbps: 0, dropFrames: 0, dupFrames: 0, speed: 0, restarts: 0, targets: [] },
     reconnect: { attempt: 0, nextAt: null, reason: null },
+    lastDisconnect: null,
   };
 
   init(): void {
@@ -358,12 +361,13 @@ export class Pipeline extends EventEmitter {
     this.changed();
   }
 
-  private backoffMs(attempt: number): number {
+  private backoffMs(attempt: number, capSec?: number): number {
     const o = configStore.get().output;
-    return Math.min(o.reconnectDelayMax, o.reconnectDelayMin * 2 ** attempt) * 1000;
+    const max = capSec ? Math.min(capSec, o.reconnectDelayMax) : o.reconnectDelayMax;
+    return Math.min(max, o.reconnectDelayMin * 2 ** attempt) * 1000;
   }
 
-  private scheduleRetry(reason: string): void {
+  private scheduleRetry(reason: string, capSec?: number): void {
     const o = configStore.get().output;
     if (!this.desired) return;
     if (!o.autoReconnect) {
@@ -371,7 +375,7 @@ export class Pipeline extends EventEmitter {
       this.setState("error", `${reason} (auto-reconnect is off)`);
       return;
     }
-    const delay = this.backoffMs(this.attempt);
+    const delay = this.backoffMs(this.attempt, capSec);
     this.attempt++;
     this.status.reconnect = { attempt: this.attempt, nextAt: Date.now() + delay, reason };
     logBus.app("warn", `${reason}. Reconnecting in ${Math.round(delay / 1000)} s (attempt ${this.attempt})`);
@@ -500,8 +504,19 @@ export class Pipeline extends EventEmitter {
         this.setState("error", "ps5bridge rejected its arguments (check pairing data)");
         return;
       }
-      const reason = code === 10 ? "Could not connect to the PS5" : code === 13 ? "No video from the PS5" : "Remote Play session ended";
-      this.scheduleRetry(reason);
+      const ld = this.status.lastDisconnect;
+      const consoleEnded = code === 11 && ld && Date.now() - ld.at < 15_000;
+      const reason =
+        code === 10
+          ? ld && Date.now() - ld.at < 15_000 ? `Could not connect to the PS5 (${ld.detail || ld.reason})` : "Could not connect to the PS5"
+          : code === 13
+            ? "No video from the PS5"
+            : consoleEnded
+              ? `The PS5 ended Remote Play (${ld!.detail || ld!.reason})`
+              : "Remote Play session ended";
+      // When the console itself ended the session (e.g. someone picked up a controller on
+      // the PS5), keep retrying at a steady pace instead of backing off to the maximum.
+      this.scheduleRetry(reason, consoleEnded || code === 10 ? 15 : undefined);
     });
 
     this.startFfmpeg(gen);
@@ -547,7 +562,10 @@ export class Pipeline extends EventEmitter {
         logBus.app("info", "FFmpeg attached to the Remote Play stream");
         break;
       case "quit":
-        if (msg.error) logBus.app("warn", `Console ended the session: ${msg.reason_name}${msg.detail ? " (" + msg.detail + ")" : ""}`);
+        if (msg.reason_name !== "Stopped") {
+          this.status.lastDisconnect = { at: Date.now(), reason: String(msg.reason_name ?? ""), detail: String(msg.detail ?? "") };
+          logBus.app("warn", `PS5 ended the Remote Play session: ${msg.reason_name}${msg.detail ? ` ("${msg.detail}")` : ""}`);
+        }
         break;
       case "login_pin_required":
         break;

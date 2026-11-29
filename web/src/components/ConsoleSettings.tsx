@@ -141,7 +141,8 @@ function Pairing({ config, onDone }: { config: AppConfig; onDone: () => void }) 
             mono
             hint={
               <>
-                The 8-byte account number of the PSN user signed in on the PS5, as Base64 (12 characters ending in “=”). A decimal account number is
+                Best use a second PSN user that exists on the PS5 only for the bridge: if the bridge uses the account you play with, picking up your
+                controller can end its session. The 8-byte account number of that PSN user, as Base64 (12 characters ending in “=”). A decimal account number is
                 converted automatically. To look it up, sign in through the PSN login in chiaki-ng's console registration on a desktop (“Get Account
                 ID”), or run scripts/psn-account-id.py from the chiaki-ng repository.
                 {account && !accountB64 && <span className="mt-1 block text-live">This is neither a Base64 Account-ID nor a decimal account number.</span>}

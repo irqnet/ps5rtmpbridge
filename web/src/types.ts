@@ -9,6 +9,7 @@ export interface Status {
   session: { active: boolean; connected: boolean; connectedSince: number | null; codec: string; width: number; height: number; fps: number; kbps: number; frames: number; framesLost: number; fecFailures: number };
   output: { running: boolean; connected: boolean; connectedSince: number | null; fps: number; kbps: number; dropFrames: number; dupFrames: number; speed: number; restarts: number; targets: { name: string; url: string }[] };
   reconnect: { attempt: number; nextAt: number | null; reason: string | null };
+  lastDisconnect: { at: number; reason: string; detail: string } | null;
 }
 
 export interface RtmpTarget { id: string; name: string; enabled: boolean; url: string; streamKey: string; query: string }

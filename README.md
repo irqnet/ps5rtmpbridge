@@ -88,7 +88,8 @@ The UI can pair consoles and holds your Remote Play keys, so don't expose it unp
 
 - **The console must be awake and logged in.** With *Wake the PS5 before connecting* on, the bridge wakes it from rest mode and waits up to 90 s for it to boot.
 - **Only one Remote Play client at a time.** If you connect with the PS Remote Play app or chiaki-ng elsewhere, the bridge's session ends (it will retry with backoff).
-- **Your controller keeps working.** The bridge sends no input; you keep playing on the TV with the DualSense as usual.
+- **Use a separate PSN account for the bridge.** A Remote Play session belongs to the PSN user it was paired with. If you pair the bridge with the same account you play on, turning on the DualSense at the console and logging in as that user can make the PS5 end the bridge's session. Add a second user to the PS5 (a free PSN account is enough), enable Remote Play for it, and pair the bridge with *that* account's Account-ID, generating the pairing PIN while that user is logged in on the PS5. You then play as yourself while the bridge watches as the second user. Turning on *Hide Remote Play Connection Status Pop-Up* under *Settings → System → Remote Play* keeps the "Remote Play connected" banner off your screen.
+- **If the console still ends the session**, the bridge logs the exact reason the PS5 gave ("PS5 ended the Remote Play session: …") and retries every few seconds (at most every 15 s) instead of backing off to the full reconnect delay.
 - **Protected content.** The PS5 blanks Remote Play for some apps and cut-scenes, the same as in the official app.
 - **Rate and latency.** The video is whatever the PS5's encoder sends. Remote Play adapts quality to network conditions; a wired connection for both PS5 and Docker host gives the most stable picture.
 
