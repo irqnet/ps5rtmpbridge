@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+/*
+ * Palette: a broadcast control room at night.
+ * ink/panel/rule are a blue-slate (not black), tally colours carry state:
+ * live = on-air red, ready = green, standby = amber, signal = interactive blue.
+ */
+@theme {
+  --color-ink: #141c30;
+  --color-panel: #1b2540;
+  --color-raised: #222e4f;
+  --color-rule: #2f3d63;
+  --color-fg: #e6eaf2;
+  --color-dim: #93a0bf;
+  --color-signal: #4c8dff;
+  --color-live: #ff4d5e;
+  --color-ready: #3dd68c;
+  --color-standby: #f2b33d;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+/* light variant for people who insist; dark is the default */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --color-ink: #eef1f7;
+    --color-panel: #ffffff;
+    --color-raised: #f3f5fa;
+    --color-rule: #d5dbea;
+    --color-fg: #18213a;
+    --color-dim: #5b6684;
+    --color-signal: #2f6fe0;
+    --color-live: #d9293b;
+    --color-ready: #18995a;
+    --color-standby: #b97d06;
+  }
+}
+
+html,
+body {
+  background: var(--color-ink);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 2px;
+}
+
+/* the one deliberate motion: the on-air tally breathes while live */
+@keyframes tally {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-live) 55%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-live) 0%, transparent); }
+}
+.tally-live { animation: tally 2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .tally-live { animation: none; }
+}

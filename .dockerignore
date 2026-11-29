@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/build
+**/*.tsbuildinfo
+data
+.git
+.env
+*.md
+!README.md

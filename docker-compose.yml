@@ -1,0 +1,52 @@
+# ps5rtmpbridge: Dockhand Git stack
+#
+# Dockhand clones https://github.com/irqnet/ps5rtmpbridge and builds the image
+# locally from the Dockerfile in this repository. Nothing is pulled from a registry
+# except the Debian/Node base images.
+
+services:
+  ps5rtmpbridge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # args:
+      #   CHIAKI_NG_REF: v1.10.1   # chiaki-ng tag/branch libchiaki is built from
+    image: ps5rtmpbridge:local
+    container_name: ps5rtmpbridge
+    restart: unless-stopped
+
+    # Host networking is the default and recommended mode:
+    #  - PS5 discovery uses UDP broadcast on port 9302
+    #  - Remote Play talks to the console on 9295 (TCP/UDP), 9296/9297 (UDP)
+    #  - pushes to Restreamer on the same host via rtmp://127.0.0.1:1935
+    network_mode: host
+
+    # Bridge networking instead: remove network_mode above and uncomment below.
+    # Broadcast discovery will NOT work in bridge mode; enter the PS5 IP manually.
+    # ports:
+    #   - "8088:8088"           # web UI
+    #   - "9295-9297:9295-9297/tcp"
+    #   - "9295-9297:9295-9297/udp"
+    #   - "9302:9302/udp"       # discovery replies
+
+    environment:
+      PORT: "8088"              # web UI / API port (Restreamer uses 8080)
+      TZ: Europe/Berlin
+      APP_PASSWORD: ""          # set to require a password for the web UI
+      # AUTH_TRUST_HEADER: Cf-Access-Authenticated-User-Email
+      #   Trust an identity header set by your reverse proxy / Cloudflare Access.
+      #   Only use this when the port is NOT reachable without the proxy.
+
+    volumes:
+      - ps5rtmpbridge_data:/data   # config.json (pairing keys, RTMP targets)
+      # - ./data:/data             # alternative: bind mount next to the stack
+
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  ps5rtmpbridge_data:

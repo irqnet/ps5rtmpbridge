@@ -1,0 +1,219 @@
+import { useState } from "react";
+import { api } from "../api";
+import type { Status } from "../types";
+import { Button, Notice, Tally, Tone, formatDuration, formatKbps, useNow } from "./ui";
+
+const stateWord: Record<Status["state"], string> = {
+  idle: "Off air",
+  waking: "Waking the PS5",
+  connecting: "Connecting",
+  streaming: "On air",
+  reconnecting: "Reconnecting",
+  stopping: "Stopping",
+  error: "Stopped with an error",
+};
+
+interface Stage {
+  name: string;
+  tone: Tone;
+  line: string;
+  detail?: string;
+}
+
+function stages(s: Status, now: number): Stage[] {
+  const c = s.console;
+  const consoleTone: Tone =
+    c.reachability === "ready" ? "ready" : c.reachability === "standby" ? "standby" : c.reachability === "unreachable" ? "error" : "off";
+  const consoleLine = !c.host
+    ? "No console set up"
+    : { ready: "Awake", standby: "In rest mode", unreachable: "Not answering", unknown: "Checking…" }[c.reachability];
+
+  const sess = s.session;
+  const sessTone: Tone = sess.connected ? "live" : sess.active ? "standby" : "off";
+  const sessLine = sess.connected
+    ? `${sess.height}p, ${sess.fps} fps, ${formatKbps(sess.kbps)}`
+    : sess.active
+      ? "Negotiating session…"
+      : c.registered
+        ? "Not connected"
+        : "Not paired";
+
+  const out = s.output;
+  const outTone: Tone = out.connected ? "live" : out.running ? "standby" : "off";
+  const outLine = out.connected ? `${out.fps} fps, ${formatKbps(out.kbps)}` : out.running ? "Waiting for video…" : "Not running";
+
+  return [
+    { name: c.name || "PlayStation 5", tone: consoleTone, line: consoleLine, detail: c.host || undefined },
+    { name: "Remote Play", tone: sessTone, line: sessLine, detail: sess.connectedSince ? `up ${formatDuration(now - sess.connectedSince)}` : undefined },
+    { name: "FFmpeg", tone: outTone, line: outLine, detail: out.speed ? `${out.speed.toFixed(2)}× realtime` : undefined },
+    {
+      name: out.targets.length > 1 ? `${out.targets.length} RTMP targets` : "RTMP target",
+      tone: out.connected ? "live" : "off",
+      line: out.targets[0]?.url ?? "None enabled",
+      detail: out.connectedSince ? `live ${formatDuration(now - out.connectedSince)}` : undefined,
+    },
+  ];
+}
+
+function SignalChain({ status, now }: { status: Status; now: number }) {
+  const list = stages(status, now);
+  return (
+    <ol className="grid grid-cols-1 gap-3 md:grid-cols-4 md:gap-0" aria-label="Signal chain">
+      {list.map((st, i) => {
+        const flowing = st.tone === "live" || (i === 0 && st.tone === "ready");
+        return (
+          <li key={st.name + i} className={`relative flex ${i < list.length - 1 ? "md:pr-6" : ""}`}>
+            <div className={`flex min-w-0 flex-1 flex-col gap-1 rounded-xl border px-4 py-3.5 ${st.tone === "live" ? "border-live/60 bg-live/[0.07]" : "border-rule bg-raised"}`}>
+              <div className="flex items-center gap-2.5">
+                <Tally tone={st.tone} pulse={st.tone === "live"} />
+                <span className="truncate text-sm font-semibold">{st.name}</span>
+              </div>
+              <span className={`truncate text-sm ${i === 3 ? "font-mono text-xs leading-5" : ""}`} title={st.line}>
+                {st.line}
+              </span>
+              <span className="h-4 truncate text-xs text-dim">{st.detail ?? ""}</span>
+            </div>
+            {i < list.length - 1 && (
+              <span
+                aria-hidden
+                className={`absolute top-1/2 right-0 hidden h-0.5 w-6 md:block ${flowing ? "bg-signal" : "border-t-2 border-dashed border-rule"}`}
+              />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Metric({ label, value, warn }: { label: string; value: string | number; warn?: boolean }) {
+  return (
+    <div className="flex flex-col gap-0.5 py-2">
+      <dt className="text-xs text-dim">{label}</dt>
+      <dd className={`text-lg font-medium tabular-nums ${warn ? "text-standby" : ""}`}>{value}</dd>
+    </div>
+  );
+}
+
+export function Dashboard({ status, onNavigate }: { status: Status; onNavigate: (tab: "console" | "output") => void }) {
+  const now = useNow();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (key: string, path: string) => {
+    setBusy(key);
+    setError(null);
+    try {
+      await api("POST", path);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const s = status;
+  const running = !["idle", "error"].includes(s.state);
+  const live = s.state === "streaming" && s.output.connected;
+  const word = s.state === "streaming" && !s.output.connected ? "Connected, output pending" : stateWord[s.state];
+  const retryIn = s.reconnect.nextAt ? Math.max(0, Math.ceil((s.reconnect.nextAt - now) / 1000)) : null;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <section className="flex flex-col gap-6 rounded-2xl border border-rule bg-panel p-5 sm:p-7">
+        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
+          <div className="min-w-0">
+            <h1 className={`text-4xl leading-none font-semibold tracking-tight sm:text-5xl ${live ? "text-live" : ""}`}>{word}</h1>
+            <p className="mt-3 text-sm text-dim">
+              {s.state === "reconnecting" && s.reconnect.reason
+                ? `${s.reconnect.reason}. Retrying${retryIn !== null ? ` in ${retryIn} s` : ""} (attempt ${s.reconnect.attempt}).`
+                : s.state === "error"
+                  ? s.error
+                  : live && s.output.connectedSince
+                    ? `Live for ${formatDuration(now - s.output.connectedSince)}`
+                    : s.console.runningApp
+                      ? `Running on the PS5: ${s.console.runningApp}`
+                      : running
+                        ? `Since ${new Date(s.since).toLocaleTimeString()}`
+                        : "Start the stream to capture the PS5 and push it to your RTMP server."}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={() => run("wake", "/api/wake")}
+              busy={busy === "wake"}
+              disabled={!s.console.registered || s.console.reachability === "ready"}
+              title={s.console.reachability === "ready" ? "The PS5 is already awake" : undefined}
+            >
+              Wake PS5
+            </Button>
+            {running ? (
+              <Button variant="danger" onClick={() => run("stop", "/api/stream/stop")} busy={busy === "stop"}>
+                Stop stream
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={() => run("start", "/api/stream/start")} busy={busy === "start"} disabled={!s.console.registered}>
+                Start stream
+              </Button>
+            )}
+            <Button onClick={() => run("restart", "/api/stream/restart")} busy={busy === "restart"} disabled={!s.console.registered}>
+              Restart pipeline
+            </Button>
+          </div>
+        </div>
+
+        <SignalChain status={s} now={now} />
+
+        {error && <Notice tone="error">{error}</Notice>}
+        {!s.console.registered && (
+          <Notice tone="info">
+            This bridge is not paired with a PS5 yet.{" "}
+            <button className="font-medium text-signal underline underline-offset-2" onClick={() => onNavigate("console")}>
+              Pair your PS5
+            </button>{" "}
+            to start streaming.
+          </Notice>
+        )}
+        {s.console.registered && s.output.targets.length === 0 && (
+          <Notice tone="warn">
+            No RTMP target is enabled.{" "}
+            <button className="font-medium text-signal underline underline-offset-2" onClick={() => onNavigate("output")}>
+              Add your RTMP server
+            </button>
+            .
+          </Notice>
+        )}
+      </section>
+
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="rounded-2xl border border-rule bg-panel p-5 sm:p-6">
+          <h2 className="text-base font-semibold">From the PS5</h2>
+          <dl className="mt-3 grid grid-cols-2 gap-x-6 sm:grid-cols-3">
+            <Metric label="Frame rate" value={s.session.connected ? `${s.session.fps} fps` : "–"} />
+            <Metric label="Bitrate" value={s.session.connected ? formatKbps(s.session.kbps) : "–"} />
+            <Metric label="Codec" value={s.session.codec ? s.session.codec.toUpperCase() : "–"} />
+            <Metric label="Frames received" value={s.session.frames.toLocaleString()} />
+            <Metric label="Frames lost" value={s.session.framesLost.toLocaleString()} warn={s.session.framesLost > 0} />
+            <Metric label="FEC failures" value={s.session.fecFailures.toLocaleString()} warn={s.session.fecFailures > 0} />
+          </dl>
+        </div>
+        <div className="rounded-2xl border border-rule bg-panel p-5 sm:p-6">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold">To RTMP</h2>
+            <Button variant="quiet" className="!px-2 !py-1 text-xs" disabled={!s.session.active} onClick={() => run("ro", "/api/stream/restart-output")}>
+              Restart output only
+            </Button>
+          </div>
+          <dl className="mt-3 grid grid-cols-2 gap-x-6 sm:grid-cols-3">
+            <Metric label="Frame rate" value={s.output.connected ? `${s.output.fps} fps` : "–"} />
+            <Metric label="Bitrate" value={s.output.connected ? formatKbps(s.output.kbps) : "–"} />
+            <Metric label="Speed" value={s.output.connected ? `${s.output.speed.toFixed(2)}×` : "–"} warn={s.output.connected && s.output.speed < 0.95} />
+            <Metric label="Dropped frames" value={s.output.dropFrames.toLocaleString()} warn={s.output.dropFrames > 0} />
+            <Metric label="Duplicated frames" value={s.output.dupFrames.toLocaleString()} />
+            <Metric label="Output restarts" value={s.output.restarts} warn={s.output.restarts > 0} />
+          </dl>
+        </div>
+      </section>
+    </div>
+  );
+}
