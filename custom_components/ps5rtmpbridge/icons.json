@@ -1,6 +1,9 @@
 {
   "entity": {
     "sensor": {
+      "viewers": {
+        "default": "mdi:eye"
+      },
       "state": {
         "default": "mdi:broadcast",
         "state": {

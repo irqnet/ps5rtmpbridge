@@ -5,6 +5,7 @@ import path from "node:path";
 import { BRIDGE_BIN, FFMPEG_BIN, discover, wakeup } from "./bridge.js";
 import { AppConfig, configStore, isValidRtmpUrl, targetUrl } from "./config.js";
 import { chiakiLevel, lineSplitter, logBus } from "./logbus.js";
+import { ViewerStatus, emptyViewers } from "./restreamer.js";
 
 export type PipelineState = "idle" | "waking" | "connecting" | "streaming" | "reconnecting" | "stopping" | "error";
 export type Reachability = "unknown" | "ready" | "standby" | "unreachable";
@@ -50,6 +51,8 @@ export interface Status {
   reconnect: { attempt: number; nextAt: number | null; reason: string | null };
   /** Why the PS5 last ended a Remote Play session (as reported by the console) */
   lastDisconnect: { at: number; reason: string; detail: string } | null;
+  /** Viewers on the Restreamer channel (optional, see restreamer.ts) */
+  viewers: ViewerStatus;
 }
 
 const FIFO_DIR = process.env.FIFO_DIR ?? "/tmp/ps5rtmpbridge";
@@ -176,6 +179,7 @@ export class Pipeline extends EventEmitter {
     output: { running: false, connected: false, connectedSince: null, fps: 0, kbps: 0, dropFrames: 0, dupFrames: 0, speed: 0, restarts: 0, targets: [] },
     reconnect: { attempt: 0, nextAt: null, reason: null },
     lastDisconnect: null,
+    viewers: emptyViewers(),
   };
 
   init(): void {
@@ -218,6 +222,11 @@ export class Pipeline extends EventEmitter {
       if (error) logBus.app("error", error);
       this.changed(true);
     }
+  }
+
+  setViewers(v: ViewerStatus, notify = true): void {
+    this.status.viewers = v;
+    if (notify) this.changed();
   }
 
   refreshConsoleInfo(): void {

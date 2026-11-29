@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { AppConfig, RtmpTarget } from "../types";
+import { RestreamerSettings } from "./RestreamerSettings";
 import { Button, Notice, Panel, Select, TextInput, Toggle } from "./ui";
 
 function fullUrl(t: RtmpTarget): string {
@@ -107,6 +108,7 @@ export function OutputSettings({ config, save }: { config: AppConfig; save: (par
 
   return (
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.1fr_1fr]">
+      <div className="flex flex-col gap-6">
       <Panel title="RTMP servers">
         <div className="flex flex-col gap-4">
           {targets.map((t, i) => (
@@ -118,6 +120,9 @@ export function OutputSettings({ config, save }: { config: AppConfig; save: (par
           </p>
         </div>
       </Panel>
+
+      <RestreamerSettings config={config} save={save} />
+      </div>
 
       <div className="flex flex-col gap-6">
         <Panel title="Encoding">

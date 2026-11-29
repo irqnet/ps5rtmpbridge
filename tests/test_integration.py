@@ -41,6 +41,10 @@ STATUS = {
         "dropFrames": 3, "dupFrames": 0, "speed": 1, "restarts": 0, "targets": [{"name": "Primary", "url": "rtmp://127.0.0.1:1935/live/ab…"}],
     },
     "reconnect": {"attempt": 0, "nextAt": None, "reason": None},
+    "viewers": {
+        "enabled": True, "ok": True, "error": None, "channelId": "4b1d7a2e-0c3f-4e8a-9d61-2f5b8c9e0a11", "channelName": "PS5 Live",
+        "count": 3, "byProtocol": {"hls": 2, "rtmp": 1, "srt": 0}, "bandwidthKbit": 45000, "updatedAt": NOW_MS,
+    },
 }
 
 USER_INPUT = {CONF_HOST: "192.168.1.10", CONF_PORT: 8088, CONF_SSL: False, CONF_VERIFY_SSL: True, CONF_API_TOKEN: "tok"}
@@ -137,6 +141,21 @@ async def test_entities(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     assert hass.states.get("button.ps5_wohnzimmer_restart_stream") is not None
     assert hass.states.get("button.ps5_wohnzimmer_restart_rtmp_output") is not None
     assert hass.states.get("sensor.ps5_wohnzimmer_streaming_since").state.startswith("20")
+    viewers = hass.states.get("sensor.ps5_wohnzimmer_viewers")
+    assert viewers.state == "3"
+    assert viewers.attributes["unit_of_measurement"] == "viewers"
+    assert viewers.attributes["channel"] == "PS5 Live"
+    assert viewers.attributes["hls"] == 2
+
+
+async def test_viewers_unknown_when_not_configured(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    status = {k: v for k, v in STATUS.items() if k != "viewers"}  # older bridge without the field
+    _mock_ok(aioclient_mock, status)
+    entry = MockConfigEntry(domain=DOMAIN, title="PS5-Wohnzimmer", unique_id="192.168.1.10:8088", data=USER_INPUT)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.ps5_wohnzimmer_viewers").state == "unknown"
 
 
 async def test_controls(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
