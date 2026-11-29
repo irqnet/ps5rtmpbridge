@@ -4,3 +4,5 @@ build/
 data/
 *.tsbuildinfo
 .env
+__pycache__/
+*.pyc
