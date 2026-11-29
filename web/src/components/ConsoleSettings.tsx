@@ -141,7 +141,8 @@ function Pairing({ config, onDone }: { config: AppConfig; onDone: () => void }) 
             mono
             hint={
               <>
-                The 8-byte account number of the PSN user signed in on the PS5, as Base64 (12 characters ending in “=”). A decimal account number is
+                Best use a second PSN user that exists on the PS5 only for the bridge: if the bridge uses the account you play with, picking up your
+                controller can end its session. The 8-byte account number of that PSN user, as Base64 (12 characters ending in “=”). A decimal account number is
                 converted automatically. To look it up, sign in through the PSN login in chiaki-ng's console registration on a desktop (“Get Account
                 ID”), or run scripts/psn-account-id.py from the chiaki-ng repository.
                 {account && !accountB64 && <span className="mt-1 block text-live">This is neither a Base64 Account-ID nor a decimal account number.</span>}
@@ -167,7 +168,7 @@ function Pairing({ config, onDone }: { config: AppConfig; onDone: () => void }) 
           {error && <Notice tone="error">{error}</Notice>}
           {ok && <Notice tone="ok">{ok}</Notice>}
           <div>
-            <Button variant="primary" onClick={pair} busy={busy} disabled={!host.trim() || !accountB64 || !pinOk}>
+            <Button variant="primary" className="w-full sm:w-auto" onClick={pair} busy={busy} disabled={!host.trim() || !accountB64 || !pinOk}>
               Pair PS5
             </Button>
           </div>
@@ -326,8 +327,8 @@ export function ConsoleSettings({
             mono
             hint="The 4-digit passcode the PS5 asks for when you log in. Leave empty if you don't use one."
           />
-          <div className="flex items-center gap-3">
-            <Button variant="primary" onClick={saveAll} busy={saving}>
+          <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
+            <Button variant="primary" onClick={saveAll} busy={saving} className="w-full sm:w-auto">
               Save settings
             </Button>
             {saved && <span className="text-sm text-ready">Saved. Applies from the next stream start.</span>}

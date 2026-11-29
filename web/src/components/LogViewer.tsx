@@ -76,7 +76,7 @@ export function LogViewer({ logs, onClear }: { logs: LogEntry[]; onClear: () => 
                   role="radio"
                   aria-checked={filter === f.key}
                   onClick={() => setFilter(f.key)}
-                  className={`rounded-md px-2.5 py-1 text-xs ${filter === f.key ? "bg-raised text-fg" : "text-dim hover:text-fg"}`}
+                  className={`rounded-md px-3 py-2 text-xs sm:px-2.5 sm:py-1 ${filter === f.key ? "bg-raised text-fg" : "text-dim hover:text-fg"}`}
                 >
                   {f.label}
                 </button>

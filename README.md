@@ -76,6 +76,20 @@ A second RTMP server is optional. Both are fed by FFmpeg's `tee` muxer: if the p
 - **HEVC pass-through** only works with Enhanced-RTMP servers. Classic RTMP (and most Restreamer setups) need H.264.
 - Audio is always AAC (128-256 kbit/s), since RTMP doesn't carry Opus.
 
+## Install on your phone
+
+The UI is a Progressive Web App: on a phone it has a bottom tab bar and the stream controls (start/stop, wake, restart) sit in a bar within thumb reach. To install it as an app with its own icon:
+
+- **Android (Chrome, Edge, Samsung Internet):** open the bridge and tap *Install app* in the header, or use the browser menu, *Install app* / *Add to Home screen*.
+- **iPhone/iPad (Safari):** tap *Share*, then *Add to Home Screen*.
+
+Browsers only allow installing over **HTTPS** (or `http://localhost`). A plain `http://192.168.x.x:8088` still works in the browser, but won't offer installation. Put the bridge behind HTTPS, for example:
+
+- a Cloudflare Tunnel (`https://ps5.example.com` → `http://<docker-host>:8088`), ideally with Cloudflare Access in front and `AUTH_TRUST_HEADER=Cf-Access-Authenticated-User-Email`;
+- or a reverse proxy with a certificate (Caddy, Traefik, Nginx Proxy Manager…). The live status uses Server-Sent Events on `/api/events`, so disable response buffering for that path if your proxy buffers (Nginx: `proxy_buffering off;`).
+
+The installed app only caches its own shell; status, logs and controls always come live from the bridge.
+
 ## Security
 
 The UI can pair consoles and holds your Remote Play keys, so don't expose it unprotected.
@@ -90,7 +104,8 @@ The UI can pair consoles and holds your Remote Play keys, so don't expose it unp
 
 - **The console must be awake and logged in.** With *Wake the PS5 before connecting* on, the bridge wakes it from rest mode and waits up to 90 s for it to boot.
 - **Only one Remote Play client at a time.** If you connect with the PS Remote Play app or chiaki-ng elsewhere, the bridge's session ends (it will retry with backoff).
-- **Your controller keeps working.** The bridge sends no input; you keep playing on the TV with the DualSense as usual.
+- **Use a separate PSN account for the bridge.** A Remote Play session belongs to the PSN user it was paired with. If you pair the bridge with the same account you play on, turning on the DualSense at the console and logging in as that user can make the PS5 end the bridge's session. Add a second user to the PS5 (a free PSN account is enough), enable Remote Play for it, and pair the bridge with *that* account's Account-ID, generating the pairing PIN while that user is logged in on the PS5. You then play as yourself while the bridge watches as the second user. Turning on *Hide Remote Play Connection Status Pop-Up* under *Settings → System → Remote Play* keeps the "Remote Play connected" banner off your screen.
+- **If the console still ends the session**, the bridge logs the exact reason the PS5 gave ("PS5 ended the Remote Play session: …") and retries every few seconds (at most every 15 s) instead of backing off to the full reconnect delay.
 - **Protected content.** The PS5 blanks Remote Play for some apps and cut-scenes, the same as in the official app.
 - **Rate and latency.** The video is whatever the PS5's encoder sends. Remote Play adapts quality to network conditions; a wired connection for both PS5 and Docker host gives the most stable picture.
 

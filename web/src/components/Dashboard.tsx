@@ -58,12 +58,12 @@ function stages(s: Status, now: number): Stage[] {
 function SignalChain({ status, now }: { status: Status; now: number }) {
   const list = stages(status, now);
   return (
-    <ol className="grid grid-cols-1 gap-3 md:grid-cols-4 md:gap-0" aria-label="Signal chain">
+    <ol className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-0" aria-label="Signal chain">
       {list.map((st, i) => {
         const flowing = st.tone === "live" || (i === 0 && st.tone === "ready");
         return (
           <li key={st.name + i} className={`relative flex ${i < list.length - 1 ? "md:pr-6" : ""}`}>
-            <div className={`flex min-w-0 flex-1 flex-col gap-1 rounded-xl border px-4 py-3.5 ${st.tone === "live" ? "border-live/60 bg-live/[0.07]" : "border-rule bg-raised"}`}>
+            <div className={`flex min-w-0 flex-1 flex-col gap-1 rounded-xl border px-3 py-3 md:px-4 md:py-3.5 ${st.tone === "live" ? "border-live/60 bg-live/[0.07]" : "border-rule bg-raised"}`}>
               <div className="flex items-center gap-2.5">
                 <Tally tone={st.tone} pulse={st.tone === "live"} />
                 <span className="truncate text-sm font-semibold">{st.name}</span>
@@ -114,6 +114,12 @@ export function Dashboard({ status, onNavigate }: { status: Status; onNavigate: 
 
   const s = status;
   const running = !["idle", "error"].includes(s.state);
+  const awake = s.console.reachability === "ready";
+  const canWake = s.console.registered && !awake;
+  const wake = () => run("wake", "/api/wake");
+  const start = () => run("start", "/api/stream/start");
+  const stop = () => run("stop", "/api/stream/stop");
+  const restart = () => run("restart", "/api/stream/restart");
   const live = s.state === "streaming" && s.output.connected;
   const word = s.state === "streaming" && !s.output.connected ? "Connected, output pending" : stateWord[s.state];
   const retryIn = s.reconnect.nextAt ? Math.max(0, Math.ceil((s.reconnect.nextAt - now) / 1000)) : null;
@@ -138,25 +144,20 @@ export function Dashboard({ status, onNavigate }: { status: Status; onNavigate: 
                         : "Start the stream to capture the PS5 and push it to your RTMP server."}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              onClick={() => run("wake", "/api/wake")}
-              busy={busy === "wake"}
-              disabled={!s.console.registered || s.console.reachability === "ready"}
-              title={s.console.reachability === "ready" ? "The PS5 is already awake" : undefined}
-            >
+          <div className="hidden flex-wrap gap-2 md:flex">
+            <Button onClick={wake} busy={busy === "wake"} disabled={!canWake} title={awake ? "The PS5 is already awake" : undefined}>
               Wake PS5
             </Button>
             {running ? (
-              <Button variant="danger" onClick={() => run("stop", "/api/stream/stop")} busy={busy === "stop"}>
+              <Button variant="danger" onClick={stop} busy={busy === "stop"}>
                 Stop stream
               </Button>
             ) : (
-              <Button variant="primary" onClick={() => run("start", "/api/stream/start")} busy={busy === "start"} disabled={!s.console.registered}>
+              <Button variant="primary" onClick={start} busy={busy === "start"} disabled={!s.console.registered}>
                 Start stream
               </Button>
             )}
-            <Button onClick={() => run("restart", "/api/stream/restart")} busy={busy === "restart"} disabled={!s.console.registered}>
+            <Button onClick={restart} busy={busy === "restart"} disabled={!s.console.registered}>
               Restart pipeline
             </Button>
           </div>
@@ -214,6 +215,30 @@ export function Dashboard({ status, onNavigate }: { status: Status; onNavigate: 
           </dl>
         </div>
       </section>
+
+      {/* Phones: the stream controls sit in a thumb-reach bar above the tab bar */}
+      <div
+        className="fixed inset-x-0 z-20 border-t border-rule bg-ink/95 px-4 py-3 backdrop-blur md:hidden"
+        style={{ bottom: "calc(4rem + env(safe-area-inset-bottom))" }}
+      >
+        <div className="mx-auto grid max-w-xl grid-cols-[1fr_auto_auto] gap-2">
+          {running ? (
+            <Button variant="danger" size="lg" onClick={stop} busy={busy === "stop"}>
+              Stop stream
+            </Button>
+          ) : (
+            <Button variant="primary" size="lg" onClick={start} busy={busy === "start"} disabled={!s.console.registered}>
+              Start stream
+            </Button>
+          )}
+          <Button size="lg" onClick={wake} busy={busy === "wake"} disabled={!canWake} aria-label="Wake PS5" className="!px-4">
+            Wake
+          </Button>
+          <Button size="lg" onClick={restart} busy={busy === "restart"} disabled={!s.console.registered} aria-label="Restart pipeline" className="!px-4">
+            Restart
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

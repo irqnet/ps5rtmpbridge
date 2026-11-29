@@ -223,9 +223,22 @@ app.get("/api/events", (req, reply) => {
 /* ---------------------------------------------------------------- */
 
 if (existsSync(WEB_DIR)) {
-  await app.register(fastifyStatic, { root: WEB_DIR, wildcard: false, index: ["index.html"] });
+  await app.register(fastifyStatic, {
+    root: WEB_DIR,
+    wildcard: false,
+    cacheControl: false,
+    index: ["index.html"],
+    setHeaders(res, filePath) {
+      // hashed bundles are immutable; the shell, manifest and service worker must revalidate
+      if (filePath.includes(`${path.sep}assets${path.sep}`)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      else res.setHeader("Cache-Control", "no-cache");
+      if (filePath.endsWith(".webmanifest")) res.setHeader("Content-Type", "application/manifest+json");
+    },
+  });
   app.setNotFoundHandler((req, reply) => {
-    if (req.method === "GET" && !req.url.startsWith("/api/")) return reply.sendFile("index.html");
+    // SPA routes get the shell; missing files (e.g. an old bundle hash) get a real 404
+    if (req.method === "GET" && !req.url.startsWith("/api/") && !req.url.startsWith("/assets/") && !/\.[a-z0-9]+(\?|$)/i.test(req.url))
+      return reply.sendFile("index.html");
     return reply.code(404).send({ error: "not found" });
   });
 } else {
