@@ -3,7 +3,7 @@ import Fastify from "fastify";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { authHook, authRequired, checkPassword, clearSessionCookie, isAuthenticated, makeSessionCookie, passwordEnabled } from "./auth.js";
+import { authHook, authRequired, checkPassword, clearSessionCookie, isAuthenticated, makeSessionCookie, passwordEnabled, tokenEnabled } from "./auth.js";
 import { discover, register } from "./bridge.js";
 import { configStore, publicConfig } from "./config.js";
 import { LogEntry, logBus } from "./logbus.js";
@@ -266,5 +266,5 @@ process.on("SIGINT", () => void shutdown("SIGINT"));
 await app.listen({ port: PORT, host: HOST });
 logBus.app(
   "info",
-  `ps5rtmpbridge listening on http://${HOST}:${PORT} (auth: ${authRequired() ? (passwordEnabled() ? "password" : "") + (process.env.AUTH_TRUST_HEADER ? " trusted-header" : "") : "disabled"})`,
+  `ps5rtmpbridge listening on http://${HOST}:${PORT} (auth: ${authRequired() ? [passwordEnabled() && "password", process.env.AUTH_TRUST_HEADER && "trusted-header", tokenEnabled() && "api-token"].filter(Boolean).join(", ") : "disabled"})`,
 );

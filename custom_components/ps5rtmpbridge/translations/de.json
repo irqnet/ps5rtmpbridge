@@ -1,0 +1,173 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "PS5 RTMP Bridge",
+        "description": "Verbindung zur Web-UI/API von ps5rtmpbridge. Token und Passwort leer lassen, wenn die Bridge keine Anmeldung verlangt.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "ssl": "HTTPS verwenden",
+          "verify_ssl": "SSL-Zertifikat prüfen",
+          "api_token": "API token",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "host": "Hostname oder IP-Adresse des Docker-Hosts, auf dem die Bridge läuft.",
+          "port": "Port der Web-UI (PORT, Standard 8088).",
+          "api_token": "Wert von API_TOKEN auf der Bridge (empfohlen).",
+          "password": "Wert von APP_PASSWORD, falls du keinen Token nutzt."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Erneut anmelden",
+        "description": "Die Bridge unter {host} hat die gespeicherten Zugangsdaten abgelehnt. Gib den aktuellen API-Token oder das Passwort ein.",
+        "data": {
+          "api_token": "API token",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "api_token": "Wert von API_TOKEN auf der Bridge (empfohlen).",
+          "password": "Wert von APP_PASSWORD, falls du keinen Token nutzt."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung zur Bridge fehlgeschlagen.",
+      "invalid_auth": "Die Bridge verlangt eine Anmeldung, und Token oder Passwort fehlen oder sind falsch.",
+      "unknown": "Unerwarteter Fehler."
+    },
+    "abort": {
+      "already_configured": "Diese Bridge ist bereits eingerichtet.",
+      "reauth_successful": "Erneute Anmeldung erfolgreich."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "scan_interval": "Aktualisierungsintervall"
+        },
+        "data_description": {
+          "scan_interval": "Wie oft der Status der Bridge gelesen wird, in Sekunden."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "state": {
+        "name": "Status",
+        "state": {
+          "idle": "Bereit",
+          "waking": "PS5 wird geweckt",
+          "connecting": "Verbinde",
+          "streaming": "Streamt",
+          "reconnecting": "Verbinde neu",
+          "stopping": "Stoppt",
+          "error": "Fehler"
+        },
+        "state_attributes": {
+          "error": {
+            "name": "Fehler"
+          },
+          "reconnect_attempt": {
+            "name": "Wiederverbindungsversuch"
+          },
+          "reconnect_reason": {
+            "name": "Grund der Wiederverbindung"
+          },
+          "next_reconnect": {
+            "name": "Nächste Wiederverbindung"
+          }
+        }
+      },
+      "console_state": {
+        "name": "PS5",
+        "state": {
+          "unknown": "Unbekannt",
+          "ready": "Bereit",
+          "standby": "Ruhemodus",
+          "unreachable": "Nicht erreichbar"
+        }
+      },
+      "running_app": {
+        "name": "Laufende App"
+      },
+      "output_bitrate": {
+        "name": "RTMP-Bitrate"
+      },
+      "output_fps": {
+        "name": "RTMP-Bildrate"
+      },
+      "remote_play_bitrate": {
+        "name": "Remote-Play-Bitrate"
+      },
+      "remote_play_fps": {
+        "name": "Remote-Play-Bildrate"
+      },
+      "resolution": {
+        "name": "Auflösung"
+      },
+      "dropped_frames": {
+        "name": "Verworfene Frames"
+      },
+      "frames_lost": {
+        "name": "Verlorene Frames"
+      },
+      "streaming_since": {
+        "name": "Streamt seit"
+      },
+      "remote_play_since": {
+        "name": "Remote Play verbunden seit"
+      },
+      "codec": {
+        "name": "Codec"
+      },
+      "output_restarts": {
+        "name": "Neustarts der Ausgabe"
+      },
+      "reconnect_attempt": {
+        "name": "Wiederverbindungsversuch"
+      },
+      "system_version": {
+        "name": "PS5-Systemversion"
+      }
+    },
+    "binary_sensor": {
+      "rtmp_connected": {
+        "name": "RTMP"
+      },
+      "remote_play_connected": {
+        "name": "Remote Play"
+      },
+      "problem": {
+        "name": "Problem",
+        "state_attributes": {
+          "error": {
+            "name": "Fehler"
+          }
+        }
+      },
+      "paired": {
+        "name": "Gekoppelt"
+      }
+    },
+    "switch": {
+      "stream": {
+        "name": "Stream"
+      }
+    },
+    "button": {
+      "wake": {
+        "name": "PS5 wecken"
+      },
+      "restart": {
+        "name": "Stream neu starten"
+      },
+      "restart_output": {
+        "name": "RTMP-Ausgabe neu starten"
+      }
+    }
+  }
+}

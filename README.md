@@ -45,6 +45,7 @@ The stack uses `network_mode: host`. That is what makes broadcast discovery work
 | `TZ` | `Europe/Berlin` | Time zone for logs |
 | `APP_PASSWORD` | empty | Require this password to use the UI/API |
 | `AUTH_TRUST_HEADER` | empty | Trust requests carrying this header, e.g. `Cf-Access-Authenticated-User-Email` |
+| `API_TOKEN` | empty | Accept `Authorization: Bearer <token>` on the API, e.g. for [Home Assistant](#home-assistant) |
 | `DATA_DIR` | `/data` | Where `config.json` lives |
 
 ## Pair the PS5
@@ -95,7 +96,8 @@ The UI can pair consoles and holds your Remote Play keys, so don't expose it unp
 
 - `APP_PASSWORD` enables a login page with a signed, HttpOnly session cookie (30 days). Changing the password signs everybody out.
 - `AUTH_TRUST_HEADER` trusts an identity header added by an authenticating proxy (Cloudflare Access/Tunnel, Authelia, oauth2-proxy, …). Only use it when port 8088 is reachable exclusively through that proxy, because anyone who can reach the port directly could set the header.
-- With neither set, there is no authentication. Keep it on a trusted LAN.
+- `API_TOKEN` lets machine clients (such as Home Assistant) call the API with `Authorization: Bearer <token>`. It turns authentication on, so set it together with `APP_PASSWORD` or `AUTH_TRUST_HEADER`; on its own it locks the browser UI out. Generate one with `openssl rand -hex 32`.
+- With none of them set, there is no authentication. Keep it on a trusted LAN.
 - `/api/health` is always public so Docker/Dockhand can check it.
 
 ## Things to know
@@ -107,9 +109,42 @@ The UI can pair consoles and holds your Remote Play keys, so don't expose it unp
 - **Protected content.** The PS5 blanks Remote Play for some apps and cut-scenes, the same as in the official app.
 - **Rate and latency.** The video is whatever the PS5's encoder sends. Remote Play adapts quality to network conditions; a wired connection for both PS5 and Docker host gives the most stable picture.
 
+## Home Assistant
+
+`custom_components/ps5rtmpbridge` is a Home Assistant integration (HACS compatible) that shows the bridge as a device.
+
+**Install.** In HACS, open *⋮ → Custom repositories*, add `https://github.com/irqnet/ps5rtmpbridge` with type *Integration*, download *PS5 RTMP Bridge* and restart Home Assistant. Without HACS, copy `custom_components/ps5rtmpbridge` into your Home Assistant `config/custom_components/` folder and restart.
+
+**Set up.** *Settings → Devices & services → Add integration → PS5 RTMP Bridge*, then enter the Docker host's IP and port `8088`. If the bridge has authentication, enter the `API_TOKEN` (recommended) or the `APP_PASSWORD`. If the credentials change later, Home Assistant asks you to re-authenticate. The update interval (default 10 s) is under *Configure*.
+
+| Entity | |
+| --- | --- |
+| Switch *Stream* | Starts / stops the pipeline. On while waking, connecting, streaming or reconnecting |
+| Button *Wake PS5*, *Restart stream*, *Restart RTMP output* | Same as the buttons in the web UI |
+| Sensor *State* | `idle`, `waking`, `connecting`, `streaming`, `reconnecting`, `stopping`, `error` (error and reconnect details as attributes) |
+| Sensor *PS5* | `ready`, `standby` (rest mode), `unreachable`, `unknown` |
+| Sensors | Running app, RTMP bitrate and frame rate, Remote Play bitrate and frame rate, resolution, dropped / lost frames, *Streaming since*, *Remote Play connected since* |
+| Binary sensors | *RTMP* and *Remote Play* connectivity, *Problem* (state is `error`) |
+| Diagnostic | Codec, output restarts, reconnect attempt, paired, PS5 system version (disabled by default) |
+
+Example: start streaming when the PS5 wakes up. Entity IDs follow the device name, which is the PS5 nickname from pairing (here the fallback `PS5 RTMP Bridge`).
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: sensor.ps5_rtmp_bridge_ps5
+    to: ready
+actions:
+  - action: switch.turn_on
+    target:
+      entity_id: switch.ps5_rtmp_bridge_stream
+```
+
+Tests: `pip install pytest-homeassistant-custom-component && pytest`.
+
 ## API
 
-All endpoints are under `/api` and require authentication when enabled.
+All endpoints are under `/api` and require authentication when enabled (session cookie, trusted header, or `Authorization: Bearer <API_TOKEN>`).
 
 | Method | Path | |
 | --- | --- | --- |

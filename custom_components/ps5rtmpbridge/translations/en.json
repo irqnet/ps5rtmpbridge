@@ -1,0 +1,173 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "PS5 RTMP Bridge",
+        "description": "Connect to the ps5rtmpbridge web UI/API. Leave token and password empty if the bridge has no authentication.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "ssl": "Use HTTPS",
+          "verify_ssl": "Verify SSL certificate",
+          "api_token": "API token",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "Hostname or IP address of the Docker host running the bridge.",
+          "port": "Web UI port (PORT, default 8088).",
+          "api_token": "Value of API_TOKEN on the bridge (recommended).",
+          "password": "Value of APP_PASSWORD, if you don't use a token."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate",
+        "description": "The bridge at {host} rejected the stored credentials. Enter the current API token or password.",
+        "data": {
+          "api_token": "API token",
+          "password": "Password"
+        },
+        "data_description": {
+          "api_token": "Value of API_TOKEN on the bridge (recommended).",
+          "password": "Value of APP_PASSWORD, if you don't use a token."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the bridge.",
+      "invalid_auth": "The bridge requires authentication, and the token or password is missing or wrong.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This bridge is already configured.",
+      "reauth_successful": "Re-authentication was successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "scan_interval": "Update interval"
+        },
+        "data_description": {
+          "scan_interval": "How often to read the bridge status, in seconds."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "state": {
+        "name": "State",
+        "state": {
+          "idle": "Idle",
+          "waking": "Waking PS5",
+          "connecting": "Connecting",
+          "streaming": "Streaming",
+          "reconnecting": "Reconnecting",
+          "stopping": "Stopping",
+          "error": "Error"
+        },
+        "state_attributes": {
+          "error": {
+            "name": "Error"
+          },
+          "reconnect_attempt": {
+            "name": "Reconnect attempt"
+          },
+          "reconnect_reason": {
+            "name": "Reconnect reason"
+          },
+          "next_reconnect": {
+            "name": "Next reconnect"
+          }
+        }
+      },
+      "console_state": {
+        "name": "PS5",
+        "state": {
+          "unknown": "Unknown",
+          "ready": "Ready",
+          "standby": "Rest mode",
+          "unreachable": "Unreachable"
+        }
+      },
+      "running_app": {
+        "name": "Running app"
+      },
+      "output_bitrate": {
+        "name": "RTMP bitrate"
+      },
+      "output_fps": {
+        "name": "RTMP frame rate"
+      },
+      "remote_play_bitrate": {
+        "name": "Remote Play bitrate"
+      },
+      "remote_play_fps": {
+        "name": "Remote Play frame rate"
+      },
+      "resolution": {
+        "name": "Resolution"
+      },
+      "dropped_frames": {
+        "name": "Dropped frames"
+      },
+      "frames_lost": {
+        "name": "Lost frames"
+      },
+      "streaming_since": {
+        "name": "Streaming since"
+      },
+      "remote_play_since": {
+        "name": "Remote Play connected since"
+      },
+      "codec": {
+        "name": "Codec"
+      },
+      "output_restarts": {
+        "name": "Output restarts"
+      },
+      "reconnect_attempt": {
+        "name": "Reconnect attempt"
+      },
+      "system_version": {
+        "name": "PS5 system version"
+      }
+    },
+    "binary_sensor": {
+      "rtmp_connected": {
+        "name": "RTMP"
+      },
+      "remote_play_connected": {
+        "name": "Remote Play"
+      },
+      "problem": {
+        "name": "Problem",
+        "state_attributes": {
+          "error": {
+            "name": "Error"
+          }
+        }
+      },
+      "paired": {
+        "name": "Paired"
+      }
+    },
+    "switch": {
+      "stream": {
+        "name": "Stream"
+      }
+    },
+    "button": {
+      "wake": {
+        "name": "Wake PS5"
+      },
+      "restart": {
+        "name": "Restart stream"
+      },
+      "restart_output": {
+        "name": "Restart RTMP output"
+      }
+    }
+  }
+}
