@@ -12,6 +12,9 @@ services:
       # args:
       #   CHIAKI_NG_REF: v1.10.1   # chiaki-ng tag/branch libchiaki is built from
     image: ps5rtmpbridge:local
+    # Always rebuild on deploy. Without this, a redeploy reuses the existing
+    # ps5rtmpbridge:local image and code changes from Git never reach the container.
+    pull_policy: build
     container_name: ps5rtmpbridge
     restart: unless-stopped
 
