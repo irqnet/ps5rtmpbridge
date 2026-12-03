@@ -38,7 +38,12 @@ STATUS = {
     },
     "output": {
         "running": True, "connected": True, "connectedSince": NOW_MS - 55_000, "fps": 60, "kbps": 15020,
-        "dropFrames": 3, "dupFrames": 0, "speed": 1, "restarts": 0, "targets": [{"name": "Primary", "url": "rtmp://127.0.0.1:1935/live/ab…"}],
+        "dropFrames": 3, "dupFrames": 0, "speed": 1, "restarts": 0, "targets": [
+            {"id": "t1", "name": "Twitch", "platform": "twitch", "url": "rtmps://ingest.global-contribute.live-video.net/app/li…",
+             "state": "live", "since": NOW_MS - 55_000, "kbps": 6000, "restarts": 0, "error": None, "nextAt": None},
+            {"id": "t2", "name": "Instagram", "platform": "instagram", "url": "rtmps://example.invalid:443/rtmp/17…",
+             "state": "retrying", "since": None, "kbps": 0, "restarts": 2, "error": "Connection refused", "nextAt": NOW_MS + 4000},
+        ],
     },
     "reconnect": {"attempt": 0, "nextAt": None, "reason": None},
     "viewers": {
@@ -146,6 +151,11 @@ async def test_entities(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     assert viewers.attributes["unit_of_measurement"] == "viewers"
     assert viewers.attributes["channel"] == "PS5 Live"
     assert viewers.attributes["hls"] == 2
+
+    live = hass.states.get("sensor.ps5_wohnzimmer_live_targets")
+    assert live.state == "1"
+    assert live.attributes["total"] == 2
+    assert live.attributes["targets"][1] == {"name": "Instagram", "platform": "instagram", "state": "retrying", "error": "Connection refused"}
 
 
 async def test_viewers_unknown_when_not_configured(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:

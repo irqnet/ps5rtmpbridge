@@ -1,12 +1,12 @@
 # ps5rtmpbridge
 
-A headless PlayStation 5 Remote Play capture bridge. It connects to a PS5 on your LAN with Sony's Remote Play protocol (via [chiaki-ng](https://github.com/streetpea/chiaki-ng)'s libchiaki), takes the console's H.264/HEVC video and Opus audio **without decoding or rendering anything**, and pushes it to one or two RTMP servers, such as [datarhei Restreamer](https://github.com/datarhei/restreamer). Everything is controlled from a small web UI on port `8088`.
+A headless PlayStation 5 Remote Play capture bridge. It connects to a PS5 on your LAN with Sony's Remote Play protocol (via [chiaki-ng](https://github.com/streetpea/chiaki-ng)'s libchiaki), takes the console's H.264/HEVC video and Opus audio **without decoding or rendering anything**, and pushes it to up to six RTMP/RTMPS targets at once: Twitch, YouTube, Instagram, [datarhei Restreamer](https://github.com/datarhei/restreamer) or any other RTMP server. Everything is controlled from a small web UI on port `8088`.
 
 ```
- PS5 ──Remote Play (UDP 9295-9297)──▶ ps5bridge ──NUT over FIFO──▶ FFmpeg ──RTMP──▶ Restreamer / YouTube / …
-          (libchiaki, no decoder)     raw H.264/HEVC + PCM          copy video, Opus→AAC
-                         ▲                                              ▲
-                         └──────── Node.js supervisor + web UI ─────────┘
+ PS5 ──Remote Play──▶ ps5bridge ──NUT/FIFO──▶ FFmpeg ──MPEG-TS──▶ Node fan-out ─┬─▶ FFmpeg ──RTMPS──▶ Twitch
+     (UDP 9295-9297)  (libchiaki,             copy video,                       ├─▶ FFmpeg ──RTMPS──▶ YouTube
+                       no decoder)            Opus→AAC                          ├─▶ FFmpeg ──RTMPS──▶ Instagram
+                                                                                └─▶ FFmpeg ──RTMP───▶ Restreamer
 ```
 
 ## How it works
@@ -20,9 +20,9 @@ chiaki-ng has no headless streaming mode: its `chiaki-cli` only does `discover` 
 | `ps5bridge register` | Pairs with the PS5 using the PSN Account-ID and the 8-digit PIN; prints the registration keys |
 | `ps5bridge stream` | Runs a Remote Play session and writes the stream to a named pipe |
 
-In `stream` mode libchiaki's `video_sample_cb` hands over each Annex-B access unit exactly as the PS5 sent it. Audio arrives as Opus and is turned into 48 kHz PCM with libchiaki's own Opus decoder. Both are timestamped against one monotonic clock and muxed (libavformat, no re-encoding) into a NUT stream on a FIFO. FFmpeg reads that FIFO and does `-c:v copy` (or libx264 if you choose transcoding) plus AAC audio, then pushes FLV to RTMP.
+In `stream` mode libchiaki's `video_sample_cb` hands over each Annex-B access unit exactly as the PS5 sent it. Audio arrives as Opus and is turned into 48 kHz PCM with libchiaki's own Opus decoder. Both are timestamped against one monotonic clock and muxed (libavformat, no re-encoding) into a NUT stream on a FIFO. An encoder FFmpeg reads that FIFO and does `-c:v copy` (or libx264 if you choose transcoding) plus AAC audio, and writes MPEG-TS to a pipe. The server copies that stream to one small FFmpeg per RTMP target, which remuxes it to FLV (or re-encodes it, if the target has its own quality settings) and pushes it.
 
-The FIFO decouples the two halves. If the RTMP server drops, only FFmpeg restarts: the Remote Play session stays up, `ps5bridge` requests a fresh IDR frame and resumes at the next keyframe. If the PS5 drops, the supervisor restarts the session with exponential backoff, waking the console first if needed.
+The FIFO decouples the PS5 side from the output side, and the per-target processes decouple the targets from each other. If one target drops (Instagram ends the live, Twitch has a hiccup), only that target reconnects; the others stay live. A target that (re)joins asks `ps5bridge` for a keyframe (SIGUSR1) and starts with it. If the encoder FFmpeg dies, the output side restarts while the Remote Play session stays up and `ps5bridge` requests a fresh IDR frame. If the PS5 drops, the supervisor restarts the session with exponential backoff, waking the console first if needed.
 
 The backend ([`server/`](server)) is Node.js 22 + TypeScript (Fastify). It supervises both processes, keeps configuration in `/data/config.json`, and exposes a REST API plus Server-Sent Events for live status and logs. The UI ([`web/`](web)) is React + Vite + Tailwind.
 
@@ -62,14 +62,35 @@ The resulting registration keys are stored in `/data/config.json` and never sent
 
 If your PS5 user has a 4-digit login passcode, enter it under *PS5 login passcode*; Remote Play asks for it at connect time.
 
+## Stream to Twitch, YouTube and Instagram
+
+Open **Output → Where to stream** and add a target per platform (up to six, all at the same time). Each target has a platform preset, a name, its own on/off switch and optionally its own video quality.
+
+| Platform | Server URL (preset) | Stream key |
+| --- | --- | --- |
+| Twitch | `rtmps://ingest.global-contribute.live-video.net/app` (Twitch's global auto-ingest, also used by [ingest.twitch.tv](https://ingest.twitch.tv/ingests)) | Creator Dashboard → Settings → Stream |
+| YouTube | `rtmps://a.rtmps.youtube.com/live2` | YouTube Studio → Create → Go live → Stream |
+| Instagram | none: Live Producer gives a new one per live | Comes with the URL, new for every live |
+| Custom RTMP | any `rtmp://` or `rtmps://` address | optional, plus optional query parameters |
+
+All three platforms use RTMPS (RTMP over TLS on port 443). The URL can be edited, e.g. to pick a regional Twitch ingest server.
+
+**Instagram** has no permanent stream key. It needs a professional (creator or business) account. Before each live, open instagram.com → *Create* → *Live video*, copy the stream URL and key from Live Producer into the Instagram target and save. If the stream is already running, press *Reconnect* next to Instagram on the dashboard; the other targets are not interrupted. Instagram recommends 720p at 2,250-6,000 kbit/s and shows video in 9:16, so a landscape PS5 picture is cropped at the sides. New Instagram targets therefore re-encode at 4,000 kbit/s and 720p by default.
+
+**Bitrate.** The PS5 sends up to 15 Mbit/s at 1080p. Twitch and Instagram take about 6 Mbit/s. For such a target turn on *Own video quality for this target* (the settings page suggests it); only that target is re-encoded, the others still get the untouched stream. Each re-encoded target costs one libx264 encode worth of CPU.
+
+**Keyframes.** Platforms expect a keyframe every 2-4 seconds, but the PS5 only sends one when asked. *Keyframes from the PS5* (under Encoding) makes `ps5bridge` ask for one on a timer. *Automatic* asks every 2 s whenever a Twitch, YouTube or Instagram target gets the PS5's video untouched. Re-encoded targets set their own keyframe interval (2 s).
+
+**Codec.** Twitch, YouTube and Instagram take H.264 over RTMP. Leave the PS5 on H.264, or re-encode.
+
 ## Connect to datarhei Restreamer
 
 1. In Restreamer, enable its RTMP server (*System → RTMP*), then add a channel and choose the *RTMP server* video source. Restreamer shows the push address for that channel, including any token.
-2. In the bridge, open **Output** and paste that address as the primary server URL. You can paste the full address into *Server URL*, or split off the stream key and `?token=…` into their own fields. The bridge joins them as `<url>/<key>?<query>`.
+2. In the bridge, open **Output**, add a *Custom RTMP* target and paste that address as the server URL. You can paste the full address into *Server URL*, or split off the stream key and `?token=…` into their own fields. The bridge joins them as `<url>/<key>?<query>`.
 3. With host networking on the same machine, use `127.0.0.1` as the host, e.g. `rtmp://127.0.0.1:1935/…`.
 4. Back on **Stream**, click *Start stream*. The signal chain shows each hop: console, Remote Play, FFmpeg, RTMP.
 
-A second RTMP server is optional. Both are fed by FFmpeg's `tee` muxer: if the primary drops, the output restarts and reconnects; if the secondary drops, the primary keeps going.
+You can stream to Restreamer and to platforms at the same time; every target reconnects on its own.
 
 ### Viewer count (optional)
 
@@ -136,6 +157,7 @@ The UI can pair consoles and holds your Remote Play keys, so don't expose it unp
 | Button *Wake PS5*, *Restart stream*, *Restart RTMP output* | Same as the buttons in the web UI |
 | Sensor *State* | `idle`, `waking`, `connecting`, `streaming`, `reconnecting`, `stopping`, `error` (error and reconnect details as attributes) |
 | Sensor *PS5* | `ready`, `standby` (rest mode), `unreachable`, `unknown` |
+| Sensor *Live targets* | Number of targets currently live; attributes `total` and `targets` (name, platform, state, error of each) |
 | Sensor *Viewers* | Viewers of the Restreamer channel (channel, per-protocol counts and bandwidth as attributes; unknown when the viewer count is not set up) |
 | Sensors | Running app, RTMP bitrate and frame rate, Remote Play bitrate and frame rate, resolution, dropped / lost frames, *Streaming since*, *Remote Play connected since* |
 | Binary sensors | *RTMP* and *Remote Play* connectivity, *Problem* (state is `error`) |
@@ -171,7 +193,7 @@ All endpoints are under `/api` and require authentication when enabled (session 
 | POST/DELETE | `/register` | `{ host, accountId, pin }` pair / remove pairing |
 | POST | `/wake` | Wake the console and wait until it's ready |
 | POST | `/stream/start`, `/stream/stop`, `/stream/restart` | Pipeline control |
-| POST | `/stream/restart-output` | Restart only FFmpeg, keep the Remote Play session |
+| POST | `/stream/restart-output` | Restart only FFmpeg, keep the Remote Play session. `{ id }` reconnects just that target |
 | POST | `/restreamer/test` | `{ url?, username?, password? }` check the Restreamer login and list its channels |
 
 ## Development

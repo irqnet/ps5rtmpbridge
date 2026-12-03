@@ -75,6 +75,29 @@ def _viewer_attrs(d: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _targets(d: dict[str, Any]) -> list[dict[str, Any]]:
+    t = dig(d, "output", "targets")
+    return [x for x in t if isinstance(x, dict)] if isinstance(t, list) else []
+
+
+def _live_targets(d: dict[str, Any]) -> int | None:
+    targets = _targets(d)
+    if any("state" not in t for t in targets):
+        return None  # bridge without multistreaming
+    return sum(1 for t in targets if t.get("state") == "live")
+
+
+def _target_attrs(d: dict[str, Any]) -> dict[str, Any]:
+    targets = _targets(d)
+    return {
+        "total": len(targets),
+        "targets": [
+            {"name": t.get("name"), "platform": t.get("platform"), "state": t.get("state"), "error": t.get("error")}
+            for t in targets
+        ],
+    }
+
+
 @dataclass(frozen=True, kw_only=True)
 class BridgeSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any]
@@ -108,6 +131,13 @@ SENSORS: tuple[BridgeSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=_viewers,
         attrs_fn=_viewer_attrs,
+    ),
+    BridgeSensorDescription(
+        key="live_targets",
+        translation_key="live_targets",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_live_targets,
+        attrs_fn=_target_attrs,
     ),
     BridgeSensorDescription(
         key="output_bitrate",

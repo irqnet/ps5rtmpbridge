@@ -156,6 +156,18 @@
       },
       "system_version": {
         "name": "PS5-Systemversion"
+      },
+      "live_targets": {
+        "name": "Live-Ziele",
+        "unit_of_measurement": "Ziele",
+        "state_attributes": {
+          "total": {
+            "name": "Ziele"
+          },
+          "targets": {
+            "name": "Zielliste"
+          }
+        }
       }
     },
     "binary_sensor": {

@@ -7,10 +7,18 @@ export interface Status {
   since: number;
   console: { host: string; name: string; registered: boolean; reachability: Reachability; lastSeen: number | null; runningApp: string; systemVersion: string };
   session: { active: boolean; connected: boolean; connectedSince: number | null; codec: string; width: number; height: number; fps: number; kbps: number; frames: number; framesLost: number; fecFailures: number };
-  output: { running: boolean; connected: boolean; connectedSince: number | null; fps: number; kbps: number; dropFrames: number; dupFrames: number; speed: number; restarts: number; targets: { name: string; url: string }[] };
+  output: { running: boolean; connected: boolean; connectedSince: number | null; fps: number; kbps: number; dropFrames: number; dupFrames: number; speed: number; restarts: number; targets: TargetStatus[] };
   reconnect: { attempt: number; nextAt: number | null; reason: string | null };
   lastDisconnect: { at: number; reason: string; detail: string } | null;
   viewers?: ViewerStatus;
+}
+
+export type Platform = "custom" | "twitch" | "youtube" | "instagram";
+export type TargetState = "off" | "connecting" | "live" | "retrying" | "failed";
+
+export interface TargetStatus {
+  id: string; name: string; platform: Platform; url: string; state: TargetState;
+  since: number | null; kbps: number; restarts: number; error: string | null; nextAt: number | null;
 }
 
 export interface ViewerStatus {
@@ -20,12 +28,15 @@ export interface ViewerStatus {
 
 export interface RestreamerConfig { enabled: boolean; url: string; username: string; password: string; channelId: string }
 
-export interface RtmpTarget { id: string; name: string; enabled: boolean; url: string; streamKey: string; query: string }
+export interface RtmpTarget {
+  id: string; name: string; enabled: boolean; platform: Platform; url: string; streamKey: string; query: string;
+  transcode: { enabled: boolean; bitrate: number; height: number };
+}
 
 export interface AppConfig {
   version: 1;
   ps5: { host: string; name: string; psnAccountId: string; loginPin: string; registration: { nickname: string; serverMac: string; registeredAt: string } | null };
-  stream: { resolution: 360 | 540 | 720 | 1080; fps: 30 | 60; codec: "h264" | "hevc"; bitrate: number };
+  stream: { resolution: 360 | 540 | 720 | 1080; fps: 30 | 60; codec: "h264" | "hevc"; bitrate: number; keyframeInterval: number };
   output: {
     videoMode: "copy" | "transcode"; transcodeBitrate: number; transcodePreset: string; transcodeHeight: number; audioBitrate: number;
     autoReconnect: boolean; autoWake: boolean; reconnectDelayMin: number; reconnectDelayMax: number; targets: RtmpTarget[];
