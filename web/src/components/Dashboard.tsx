@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
-import type { Status } from "../types";
+import { PLATFORMS } from "../platforms";
+import type { Status, TargetStatus } from "../types";
 import { Button, Notice, Tally, Tone, formatDuration, formatKbps, useNow } from "./ui";
 
 const stateWord: Record<Status["state"], string> = {
@@ -46,12 +47,16 @@ function stages(s: Status, now: number): Stage[] {
     { name: c.name || "PlayStation 5", tone: consoleTone, line: consoleLine, detail: c.host || undefined },
     { name: "Remote Play", tone: sessTone, line: sessLine, detail: sess.connectedSince ? `up ${formatDuration(now - sess.connectedSince)}` : undefined },
     { name: "FFmpeg", tone: outTone, line: outLine, detail: out.speed ? `${out.speed.toFixed(2)}× realtime` : undefined },
-    {
-      name: out.targets.length > 1 ? `${out.targets.length} RTMP targets` : "RTMP target",
-      tone: out.connected ? "live" : "off",
-      line: out.targets[0]?.url ?? "None enabled",
-      detail: out.connectedSince ? `live ${formatDuration(now - out.connectedSince)}` : undefined,
-    },
+    (() => {
+      const live = out.targets.filter((t) => t.state === "live").length;
+      const n = out.targets.length;
+      return {
+        name: n > 1 ? `${n} targets` : "RTMP target",
+        tone: (live === n && n > 0 ? "live" : live > 0 ? "standby" : "off") as Tone,
+        line: n === 0 ? "None enabled" : n === 1 ? out.targets[0].name : out.running ? `${live} of ${n} live` : out.targets.map((t) => t.name).join(", "),
+        detail: out.connectedSince ? `live ${formatDuration(now - out.connectedSince)}` : undefined,
+      };
+    })(),
   ];
 }
 
@@ -111,6 +116,47 @@ function Viewers({ v }: { v: NonNullable<Status["viewers"]> }) {
   );
 }
 
+const targetWord: Record<TargetStatus["state"], string> = {
+  off: "Off",
+  connecting: "Connecting…",
+  live: "Live",
+  retrying: "Retrying",
+  failed: "Failed",
+};
+
+function TargetRow({ t, now, canReconnect, busy, onReconnect }: { t: TargetStatus; now: number; canReconnect: boolean; busy: boolean; onReconnect: () => void }) {
+  const tone: Tone = t.state === "live" ? "live" : t.state === "connecting" ? "standby" : t.state === "retrying" || t.state === "failed" ? "error" : "off";
+  const retryIn = t.nextAt ? Math.max(0, Math.ceil((t.nextAt - now) / 1000)) : null;
+  const detail =
+    t.state === "live" && t.since
+      ? `${formatKbps(t.kbps)} · ${formatDuration(now - t.since)}`
+      : t.state === "retrying"
+        ? `${t.error ?? "Dropped"}${retryIn !== null ? `, again in ${retryIn} s` : ""}`
+        : t.state === "failed"
+          ? (t.error ?? "Gave up")
+          : t.url;
+  return (
+    <li className="flex items-center gap-3 py-2.5">
+      <Tally tone={tone} pulse={t.state === "live"} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm font-medium">
+          {t.name}
+          {t.platform !== "custom" && t.name !== PLATFORMS[t.platform].label && <span className="font-normal text-dim"> · {PLATFORMS[t.platform].label}</span>}
+          <span className="font-normal text-dim"> · {targetWord[t.state]}</span>
+        </span>
+        <span className={`truncate text-xs ${t.state === "live" ? "text-dim" : t.state === "off" ? "font-mono text-dim" : "text-standby"}`} title={detail}>
+          {detail}
+        </span>
+      </div>
+      {canReconnect && (
+        <Button variant="quiet" className="!px-2 !py-1 text-xs" busy={busy} onClick={onReconnect} title="Reconnect just this target, e.g. after a new stream key">
+          Reconnect
+        </Button>
+      )}
+    </li>
+  );
+}
+
 function Metric({ label, value, warn }: { label: string; value: string | number; warn?: boolean }) {
   return (
     <div className="flex flex-col gap-0.5 py-2">
@@ -125,11 +171,11 @@ export function Dashboard({ status, onNavigate }: { status: Status; onNavigate: 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (key: string, path: string) => {
+  const run = async (key: string, path: string, body?: unknown) => {
     setBusy(key);
     setError(null);
     try {
-      await api("POST", path);
+      await api("POST", path, body);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -241,6 +287,20 @@ export function Dashboard({ status, onNavigate }: { status: Status; onNavigate: 
             <Metric label="Duplicated frames" value={s.output.dupFrames.toLocaleString()} />
             <Metric label="Output restarts" value={s.output.restarts} warn={s.output.restarts > 0} />
           </dl>
+          {s.output.targets.length > 0 && (
+            <ul className="mt-3 divide-y divide-rule border-t border-rule" aria-label="Targets">
+              {s.output.targets.map((t) => (
+                <TargetRow
+                  key={t.id}
+                  t={t}
+                  now={now}
+                  canReconnect={s.output.running && t.state !== "off"}
+                  busy={busy === `rt-${t.id}`}
+                  onReconnect={() => run(`rt-${t.id}`, "/api/stream/restart-output", { id: t.id })}
+                />
+              ))}
+            </ul>
+          )}
         </div>
       </section>
 

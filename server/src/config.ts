@@ -18,13 +18,57 @@ export interface Registration {
   registeredAt: string;
 }
 
+export type Platform = "custom" | "twitch" | "youtube" | "instagram";
+
 export interface RtmpTarget {
   id: string;
   name: string;
   enabled: boolean;
-  url: string; // rtmp://host:1935/app
+  platform: Platform;
+  url: string; // rtmp(s)://host[:port]/app
   streamKey: string; // appended as /<key>
   query: string; // appended as ?<query>
+  /** Re-encode just for this target (e.g. lower bitrate for Twitch or Instagram). */
+  transcode: { enabled: boolean; bitrate: number; height: number };
+}
+
+export const MAX_TARGETS = 6;
+
+/**
+ * Ingest presets. Twitch: global auto-ingest from https://ingest.twitch.tv/ingests.
+ * YouTube: the RTMPS endpoint shown in YouTube Studio. Instagram has no fixed address:
+ * Live Producer hands out a new server URL and stream key for every live session.
+ */
+export const PLATFORMS: Record<Platform, { label: string; url: string }> = {
+  custom: { label: "Custom", url: "" },
+  twitch: { label: "Twitch", url: "rtmps://ingest.global-contribute.live-video.net/app" },
+  youtube: { label: "YouTube", url: "rtmps://a.rtmps.youtube.com/live2" },
+  instagram: { label: "Instagram", url: "" },
+};
+
+const PLATFORM_IDS = Object.keys(PLATFORMS) as Platform[];
+
+/** Best guess for targets saved before presets existed. */
+export function detectPlatform(url: string): Platform {
+  const host = /^rtmps?:\/\/([^/:?]+)/i.exec(url)?.[1]?.toLowerCase() ?? "";
+  if (/(^|\.)(twitch\.tv|live-video\.net)$/.test(host)) return "twitch";
+  if (/(^|\.)youtube\.com$/.test(host)) return "youtube";
+  if (/(^|\.)(fbcdn\.net|instagram\.com)$/.test(host)) return "instagram";
+  return "custom";
+}
+
+export function newTarget(patch: Partial<RtmpTarget> = {}): RtmpTarget {
+  return {
+    id: randomUUID(),
+    name: "Restreamer",
+    enabled: true,
+    platform: "custom",
+    url: "",
+    streamKey: "",
+    query: "",
+    transcode: { enabled: false, bitrate: 6000, height: 0 },
+    ...patch,
+  };
 }
 
 export interface AppConfig {
@@ -41,6 +85,8 @@ export interface AppConfig {
     fps: Fps;
     codec: Codec;
     bitrate: number; // kbps requested from the PS5
+    /** Ask the PS5 for a keyframe every n seconds (pass-through video). -1 = auto, 0 = off */
+    keyframeInterval: number;
   };
   output: {
     videoMode: VideoMode;
@@ -68,7 +114,7 @@ export function defaultConfig(): AppConfig {
   return {
     version: 1,
     ps5: { host: "", name: "", psnAccountId: "", loginPin: "", registration: null },
-    stream: { resolution: 1080, fps: 60, codec: "h264", bitrate: 15000 },
+    stream: { resolution: 1080, fps: 60, codec: "h264", bitrate: 15000, keyframeInterval: -1 },
     output: {
       videoMode: "copy",
       transcodeBitrate: 6000,
@@ -79,10 +125,7 @@ export function defaultConfig(): AppConfig {
       autoWake: true,
       reconnectDelayMin: 2,
       reconnectDelayMax: 60,
-      targets: [
-        { id: randomUUID(), name: "Primary", enabled: true, url: "rtmp://127.0.0.1:1935/live", streamKey: "", query: "" },
-        { id: randomUUID(), name: "Secondary", enabled: false, url: "", streamKey: "", query: "" },
-      ],
+      targets: [newTarget({ url: "rtmp://127.0.0.1:1935/live" })],
     },
     restreamer: { enabled: false, url: "", username: "", password: "", channelId: "" },
   };
@@ -140,6 +183,7 @@ export function sanitize(input: any, base: AppConfig): AppConfig {
     if ("fps" in s) c.stream.fps = clampInt(s.fps, 30, 60, 60) >= 45 ? 60 : 30;
     if ("codec" in s) c.stream.codec = s.codec === "hevc" ? "hevc" : "h264";
     if ("bitrate" in s) c.stream.bitrate = clampInt(s.bitrate, 1000, 100000, c.stream.bitrate);
+    if ("keyframeInterval" in s) c.stream.keyframeInterval = clampInt(s.keyframeInterval, -1, 10, -1);
   }
 
   if (input.output && typeof input.output === "object") {
@@ -158,14 +202,32 @@ export function sanitize(input: any, base: AppConfig): AppConfig {
     if ("reconnectDelayMax" in o) c.output.reconnectDelayMax = clampInt(o.reconnectDelayMax, 1, 3600, 60);
     if (c.output.reconnectDelayMax < c.output.reconnectDelayMin) c.output.reconnectDelayMax = c.output.reconnectDelayMin;
     if (Array.isArray(o.targets)) {
-      c.output.targets = o.targets.slice(0, 2).map((t: any, i: number) => ({
-        id: str(t?.id, "", 64) || randomUUID(),
-        name: str(t?.name, i === 0 ? "Primary" : "Secondary", 64),
-        enabled: bool(t?.enabled, i === 0),
-        url: str(t?.url, "", 1024),
-        streamKey: str(t?.streamKey, "", 512),
-        query: str(t?.query, "", 1024).replace(/^\?/, ""),
-      }));
+      const seen = new Set<string>();
+      c.output.targets = o.targets
+        .filter((t: any) => t && typeof t === "object")
+        .slice(0, MAX_TARGETS)
+        .map((t: any, i: number): RtmpTarget => {
+          let id = str(t.id, "", 64);
+          if (!id || seen.has(id)) id = randomUUID();
+          seen.add(id);
+          const platform: Platform = PLATFORM_IDS.includes(t.platform) ? t.platform : detectPlatform(str(t.url));
+          const tc = t.transcode && typeof t.transcode === "object" ? t.transcode : {};
+          const h = clampInt(tc.height, 0, 1080, 0);
+          return {
+            id,
+            name: str(t.name, "", 64) || (platform === "custom" ? `Target ${i + 1}` : PLATFORMS[platform].label),
+            enabled: bool(t.enabled, true),
+            platform,
+            url: str(t.url, "", 1024),
+            streamKey: str(t.streamKey, "", 512),
+            query: str(t.query, "", 1024).replace(/^\?/, ""),
+            transcode: {
+              enabled: bool(tc.enabled, false),
+              bitrate: clampInt(tc.bitrate, 500, 50000, 6000),
+              height: [0, 360, 540, 720, 1080].includes(h) ? h : 0,
+            },
+          };
+        });
     }
   }
   if (input.restreamer && typeof input.restreamer === "object") {
@@ -177,6 +239,16 @@ export function sanitize(input: any, base: AppConfig): AppConfig {
     if ("channelId" in r) c.restreamer.channelId = str(r.channelId, "", 64).toLowerCase();
   }
   return c;
+}
+
+/**
+ * Seconds between keyframe requests to the PS5. Auto: 2 s (what Twitch and YouTube ask for)
+ * when a platform target gets the PS5's video untouched, otherwise off.
+ */
+export function keyframeInterval(c: AppConfig): number {
+  if (c.stream.keyframeInterval >= 0) return c.stream.keyframeInterval;
+  if (c.output.videoMode !== "copy") return 0;
+  return c.output.targets.some((t) => t.enabled && t.platform !== "custom" && !t.transcode.enabled) ? 2 : 0;
 }
 
 /** Full RTMP URL: <url>[/<streamKey>][?<query>] */

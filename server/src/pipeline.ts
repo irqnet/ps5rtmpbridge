@@ -3,8 +3,9 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { BRIDGE_BIN, FFMPEG_BIN, discover, wakeup } from "./bridge.js";
-import { AppConfig, configStore, isValidRtmpUrl, targetUrl } from "./config.js";
+import { AppConfig, configStore, isValidRtmpUrl, keyframeInterval, targetUrl } from "./config.js";
 import { chiakiLevel, lineSplitter, logBus } from "./logbus.js";
+import { RunnerHost, TargetRunner, TargetStatus, buildEncoderArgs, killGracefully } from "./outputs.js";
 import { ViewerStatus, emptyViewers } from "./restreamer.js";
 
 export type PipelineState = "idle" | "waking" | "connecting" | "streaming" | "reconnecting" | "stopping" | "error";
@@ -46,7 +47,8 @@ export interface Status {
     dupFrames: number;
     speed: number;
     restarts: number;
-    targets: { name: string; url: string }[];
+    /** One entry per enabled target */
+    targets: TargetStatus[];
   };
   reconnect: { attempt: number; nextAt: number | null; reason: string | null };
   /** Why the PS5 last ended a Remote Play session (as reported by the console) */
@@ -69,93 +71,10 @@ function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function maskUrl(u: string): string {
-  // hide stream keys / tokens in logs and status
-  return u.replace(/(rtmps?:\/\/[^/]+\/[^/?]+\/)([^?]+)/i, (_, a, key) => a + (key.length > 4 ? key.slice(0, 2) + "…" : "…")).replace(/([?&][^=]*(?:token|key|pass|secret)[^=]*=)[^&]+/gi, "$1…");
-}
-
-function teeEscape(s: string): string {
-  return s.replace(/[\\|[\]']/g, (c) => "\\" + c);
-}
-
-function killGracefully(child: ChildProcess | null, signal: NodeJS.Signals = "SIGTERM", graceMs = 5000): Promise<void> {
-  return new Promise((resolve) => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return resolve();
-    const t = setTimeout(() => child.kill("SIGKILL"), graceMs);
-    child.once("exit", () => {
-      clearTimeout(t);
-      resolve();
-    });
-    child.kill(signal);
-  });
-}
-
-export function buildFfmpegArgs(cfg: AppConfig, input: string): string[] {
-  const o = cfg.output;
-  const targets = o.targets.filter((t) => t.enabled && isValidRtmpUrl(targetUrl(t)));
-  const args = [
-    "-hide_banner",
-    "-nostdin",
-    "-loglevel", "level+info",
-    "-nostats",
-    "-progress", "pipe:1",
-    "-stats_period", "1",
-    "-fflags", "+nobuffer",
-    "-probesize", "2M",
-    "-analyzeduration", "2M",
-    "-thread_queue_size", "1024",
-    "-f", "nut",
-    "-i", input,
-    "-map", "0:v:0",
-    "-map", "0:a:0?",
-  ];
-
-  if (o.videoMode === "copy") {
-    args.push("-c:v", "copy");
-  } else {
-    const b = o.transcodeBitrate;
-    const gop = cfg.stream.fps * 2;
-    args.push(
-      "-c:v", "libx264",
-      "-preset", o.transcodePreset,
-      "-tune", "zerolatency",
-      "-profile:v", "high",
-      "-pix_fmt", "yuv420p",
-      "-b:v", `${b}k`,
-      "-maxrate", `${b}k`,
-      "-bufsize", `${b * 2}k`,
-      "-g", String(gop),
-      "-keyint_min", String(cfg.stream.fps),
-      "-sc_threshold", "0",
-    );
-    if (o.transcodeHeight > 0 && o.transcodeHeight < cfg.stream.resolution) {
-      args.push("-vf", `scale=-2:${o.transcodeHeight}:flags=bicubic`);
-    }
-  }
-
-  args.push(
-    "-c:a", "aac",
-    "-b:a", `${o.audioBitrate}k`,
-    "-ar", "48000",
-    "-ac", "2",
-    "-af", "aresample=async=1000:first_pts=0",
-  );
-
-  if (targets.length === 1) {
-    args.push("-f", "flv", "-flvflags", "no_duration_filesize", targetUrl(targets[0]));
-  } else {
-    // tee muxer: primary failure aborts (and triggers a reconnect), secondary failures are ignored
-    const slaves = targets.map((t, i) => {
-      const opts = `f=flv:flvflags=no_duration_filesize:onfail=${i === 0 ? "abort" : "ignore"}`;
-      return `[${opts}]${teeEscape(targetUrl(t))}`;
-    });
-    args.push("-f", "tee", "-use_fifo", "1", slaves.join("|"));
-  }
-  return args;
-}
-
-export class Pipeline extends EventEmitter {
+export class Pipeline extends EventEmitter implements RunnerHost {
   private desired = false;
+  private runners: TargetRunner[] = [];
+  private lastKeyframeRequest = 0;
   private generation = 0;
   private shim: ChildProcess | null = null;
   private ffmpeg: ChildProcess | null = null;
@@ -186,13 +105,15 @@ export class Pipeline extends EventEmitter {
     this.refreshConsoleInfo();
     this.pollTimer = setInterval(() => void this.poll(), POLL_INTERVAL_MS);
     setTimeout(() => void this.poll(), 1000);
-    // output watchdog: flag RTMP output as disconnected when ffmpeg stops making progress
+    // output watchdog: per-target stalls, and the encoder's own progress
     setInterval(() => {
-      if (this.status.output.connected && Date.now() - this.lastOutTimeAt > 5000) {
-        this.status.output.connected = false;
-        this.status.output.connectedSince = null;
+      const now = Date.now();
+      for (const r of this.runners) r.tick(now);
+      if (this.status.output.fps && now - this.lastOutTimeAt > 5000) {
+        Object.assign(this.status.output, { fps: 0, kbps: 0, speed: 0 });
         this.changed();
       }
+      this.updateOutputSummary();
     }, 1000);
   }
 
@@ -200,7 +121,43 @@ export class Pipeline extends EventEmitter {
   /* status helpers                                                      */
   /* ------------------------------------------------------------------ */
 
-  private changed(immediate = false): void {
+  /** RunnerHost */
+  config(): AppConfig {
+    return configStore.get();
+  }
+
+  countRestart(): void {
+    this.status.output.restarts++;
+  }
+
+  requestKeyframe(): void {
+    // ps5bridge asks the console for an IDR frame on SIGUSR1
+    if (!this.shim || !this.status.session.connected || Date.now() - this.lastKeyframeRequest < 1000) return;
+    this.lastKeyframeRequest = Date.now();
+    this.shim.kill("SIGUSR1");
+  }
+
+  gaveUp(_r: TargetRunner, reason: string): void {
+    if (this.runners.some((r) => r.isUp())) return;
+    logBus.app("error", "All RTMP targets failed and auto-reconnect is off");
+    void this.stop().then(() => this.setState("error", `RTMP output failed: ${reason} (auto-reconnect is off)`));
+  }
+
+  /** output.connected = at least one target is live */
+  private updateOutputSummary(): void {
+    const o = this.status.output;
+    const live = this.runners.filter((r) => r.status.state === "live");
+    const connected = live.length > 0;
+    const since = connected ? Math.min(...live.map((r) => r.status.since ?? Date.now())) : null;
+    if (o.connected !== connected || o.connectedSince !== since) {
+      if (connected && !o.connected) this.status.reconnect.nextAt = null;
+      o.connected = connected;
+      o.connectedSince = since;
+      this.changed();
+    }
+  }
+
+  changed(immediate = false): void {
     if (immediate) {
       if (this.emitTimer) clearTimeout(this.emitTimer);
       this.emitTimer = null;
@@ -234,9 +191,8 @@ export class Pipeline extends EventEmitter {
     this.status.console.host = c.ps5.host;
     this.status.console.name = c.ps5.registration?.nickname || c.ps5.name;
     this.status.console.registered = !!c.ps5.registration;
-    this.status.output.targets = c.output.targets
-      .filter((t) => t.enabled && t.url)
-      .map((t) => ({ name: t.name, url: maskUrl(targetUrl(t)) }));
+    if (this.runners.length) this.status.output.targets = this.runners.map((r) => r.status);
+    else this.status.output.targets = c.output.targets.filter((t) => t.enabled && t.url).map((t) => TargetRunner.idleStatus(t));
     this.changed();
   }
 
@@ -323,12 +279,20 @@ export class Pipeline extends EventEmitter {
     return this.waitReady(c.ps5.host, WAKE_TIMEOUT_MS, this.generation, false);
   }
 
-  /** Restart FFmpeg only (RTMP side), keeping the Remote Play session. */
-  restartOutput(): void {
-    if (!this.shim) return;
+  /** Restart FFmpeg only (RTMP side), keeping the Remote Play session. With an id: just that target. */
+  restartOutput(id?: string): boolean {
+    if (!this.shim) return false;
+    if (id) {
+      const r = this.runners.find((x) => x.target.id === id);
+      if (!r) return false;
+      logBus.app("info", `Reconnecting ${r.label}`);
+      r.restart();
+      return true;
+    }
     logBus.app("info", "Restarting FFmpeg output (Remote Play session stays connected)");
     this.outputRestartRequested = true;
     void killGracefully(this.ffmpeg, "SIGTERM", 3000);
+    return true;
   }
 
   isActive(): boolean {
@@ -341,7 +305,9 @@ export class Pipeline extends EventEmitter {
     const targets = c.output.targets.filter((t) => t.enabled);
     if (!targets.length) return "No RTMP output enabled";
     for (const t of targets) {
+      if (!t.url) return `"${t.name}" has no server URL${t.platform === "instagram" ? " (copy it from Instagram Live Producer)" : ""}`;
       if (!isValidRtmpUrl(targetUrl(t))) return `Invalid RTMP URL for "${t.name}"`;
+      if (t.platform !== "custom" && !t.streamKey) return `"${t.name}" has no stream key`;
     }
     return null;
   }
@@ -358,7 +324,7 @@ export class Pipeline extends EventEmitter {
 
   private async killAll(): Promise<void> {
     const shim = this.shim, ff = this.ffmpeg;
-    await Promise.all([killGracefully(shim, "SIGTERM", 6000), killGracefully(ff, "SIGTERM", 3000)]);
+    await Promise.all([killGracefully(shim, "SIGTERM", 6000), killGracefully(ff, "SIGTERM", 3000), this.stopRunners()]);
     this.shim = null;
     this.ffmpeg = null;
     this.resetSessionStats();
@@ -466,6 +432,8 @@ export class Pipeline extends EventEmitter {
       "--codec", cfg.stream.codec,
     ];
     if (cfg.ps5.loginPin) args.push("--login-pin", cfg.ps5.loginPin);
+    const kfi = keyframeInterval(cfg);
+    if (kfi > 0) args.push("--keyframe-interval", String(kfi));
     logBus.app(
       "info",
       `Starting Remote Play session: ${host}, ${cfg.stream.resolution}p${cfg.stream.fps}, ${cfg.stream.bitrate} kbps, ${cfg.stream.codec.toUpperCase()}`,
@@ -497,6 +465,7 @@ export class Pipeline extends EventEmitter {
       if (gen !== this.generation) return;
       logBus.app(code === 0 ? "info" : "warn", `Remote Play session ended (exit ${code ?? signal})`);
       void killGracefully(this.ffmpeg, "SIGTERM", 3000);
+      void this.stopRunners();
       if (this.ffmpegRetryTimer) clearTimeout(this.ffmpegRetryTimer);
       this.resetSessionStats();
       if (!this.desired) {
@@ -582,18 +551,37 @@ export class Pipeline extends EventEmitter {
     this.changed();
   }
 
+  private async stopRunners(): Promise<void> {
+    const list = this.runners;
+    this.runners = [];
+    await Promise.all(list.map((r) => r.stop()));
+    this.refreshConsoleInfo();
+    this.updateOutputSummary();
+  }
+
+  /** Encoder FFmpeg (FIFO → MPEG-TS) plus one FFmpeg per enabled RTMP target. */
   private startFfmpeg(gen: number): void {
     const cfg = configStore.get();
-    if (cfg.stream.codec === "hevc" && cfg.output.videoMode === "copy") {
-      logBus.app("warn", "HEVC stream copy needs an Enhanced-RTMP capable server. Use H.264 or transcoding if the target rejects it.");
+    const targets = cfg.output.targets.filter((t) => t.enabled && isValidRtmpUrl(targetUrl(t)));
+    if (cfg.stream.codec === "hevc" && cfg.output.videoMode === "copy" && targets.some((t) => !t.transcode.enabled)) {
+      logBus.app("warn", "HEVC stream copy needs an Enhanced-RTMP capable server (Twitch, YouTube and Instagram take H.264). Use H.264 or transcoding if a target rejects it.");
     }
-    const args = buildFfmpegArgs(cfg, FIFO_PATH);
-    logBus.app("info", `Starting FFmpeg → ${this.status.output.targets.map((t) => t.url).join(", ")}`);
-    const ff = spawn(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const args = buildEncoderArgs(cfg, FIFO_PATH);
+    logBus.app("info", `Starting FFmpeg → ${targets.map((t) => t.name).join(", ")}`);
+    const ff = spawn(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "pipe", "pipe"] });
     this.ffmpeg = ff;
     this.status.output.running = true;
     this.lastOutTimeUs = 0;
-    this.changed();
+
+    this.runners = targets.map((t) => new TargetRunner(t, this));
+    this.refreshConsoleInfo();
+    for (const r of this.runners) r.start();
+    const runners = this.runners;
+    let offset = 0;
+    (ff.stdio[3] as NodeJS.ReadableStream).on("data", (chunk: Buffer) => {
+      for (const r of runners) r.write(chunk, offset);
+      offset += chunk.length;
+    });
 
     let block: Record<string, string> = {};
     ff.stdout!.on(
@@ -615,15 +603,16 @@ export class Pipeline extends EventEmitter {
         const m = /\[(trace|debug|verbose|info|warning|error|fatal|panic)\]\s?/.exec(line);
         const lvl = m?.[1] ?? "info";
         const level = lvl === "error" || lvl === "fatal" || lvl === "panic" ? "error" : lvl === "warning" ? "warn" : "info";
-        logBus.push("ffmpeg", level, maskUrl(m ? line.replace(m[0], "") : line));
+        logBus.push("ffmpeg", level, m ? line.replace(m[0], "") : line);
       }),
     );
     ff.on("error", (e) => logBus.app("error", `FFmpeg failed to start: ${e.message}`));
     ff.on("exit", (code, signal) => {
       if (this.ffmpeg === ff) this.ffmpeg = null;
       this.status.output.running = false;
-      this.status.output.connected = false;
-      this.status.output.connectedSince = null;
+      Object.assign(this.status.output, { fps: 0, kbps: 0, speed: 0 });
+      // targets can't continue without the encoder (their timestamps would jump)
+      if (this.runners === runners) void this.stopRunners();
       this.changed();
       if (gen !== this.generation || !this.desired || !this.shim) return;
       // Remote Play session is still alive: only restart the RTMP side
@@ -644,8 +633,10 @@ export class Pipeline extends EventEmitter {
         if (gen === this.generation && this.desired && this.shim) this.startFfmpeg(gen);
       }, delay);
     });
+    this.changed();
   }
 
+  /** Encoder progress: frame rate, bitrate and speed of the stream all targets get. */
   private onFfmpegProgress(b: Record<string, string>): void {
     const o = this.status.output;
     // FFmpeg only reports fps for encoded video; with stream copy it matches the input rate
@@ -659,12 +650,6 @@ export class Pipeline extends EventEmitter {
     if (outTime > this.lastOutTimeUs) {
       this.lastOutTimeUs = outTime;
       this.lastOutTimeAt = Date.now();
-      if (!o.connected) {
-        o.connected = true;
-        o.connectedSince = Date.now();
-        this.status.reconnect.nextAt = null;
-        logBus.app("info", "RTMP output is live");
-      }
     }
     this.changed();
   }

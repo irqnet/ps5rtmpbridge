@@ -44,6 +44,9 @@
       },
       "system_version": {
         "default": "mdi:information-outline"
+      },
+      "live_targets": {
+        "default": "mdi:broadcast"
       }
     },
     "binary_sensor": {

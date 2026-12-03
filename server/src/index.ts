@@ -199,8 +199,11 @@ app.post("/api/stream/restart", async (_req, reply) => {
   }
 });
 
-app.post("/api/stream/restart-output", async () => {
-  pipeline.restartOutput();
+/** Restart the RTMP side. Body {"id": "<target id>"} reconnects just that target. */
+app.post("/api/stream/restart-output", async (req, reply) => {
+  const body = (req.body ?? {}) as { id?: unknown };
+  const id = typeof body.id === "string" && body.id ? body.id : undefined;
+  if (!pipeline.restartOutput(id) && id) return fail(reply, 404, "That target is not running");
   return { ok: true };
 });
 

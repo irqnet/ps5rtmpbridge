@@ -12,10 +12,12 @@
 
 #include <getopt.h>
 #include <math.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #define CONNECT_TIMEOUT_US (30ull * 1000000ull)
@@ -158,14 +160,15 @@ static void usage_stream(void)
 	fprintf(stderr,
 		"usage: ps5bridge stream --host ADDR --regist-key HEX --rp-key HEX --output PATH\n"
 		"         [--resolution 360|540|720|1080] [--fps 30|60] [--bitrate KBPS]\n"
-		"         [--codec h264|hevc] [--login-pin PIN] [--no-audio]\n");
+		"         [--codec h264|hevc] [--login-pin PIN] [--no-audio]\n"
+		"         [--keyframe-interval SECONDS]  (ask the PS5 for a keyframe this often, 0 = off)\n");
 }
 
 int cmd_stream(ChiakiLog *log, int argc, char **argv)
 {
 	const char *host = NULL, *regist_key_hex = NULL, *rp_key_hex = NULL, *output_path = NULL;
 	const char *login_pin = NULL;
-	int resolution = 1080, fps = 60, bitrate = 0;
+	int resolution = 1080, fps = 60, bitrate = 0, keyframe_interval = 0;
 	bool hevc = false, no_audio = false;
 
 	static struct option opts[] = {
@@ -179,10 +182,11 @@ int cmd_stream(ChiakiLog *log, int argc, char **argv)
 		{ "codec", required_argument, NULL, 'c' },
 		{ "login-pin", required_argument, NULL, 'p' },
 		{ "no-audio", no_argument, NULL, 'A' },
+		{ "keyframe-interval", required_argument, NULL, 'K' },
 		{ 0 }
 	};
 	int c;
-	while((c = getopt_long(argc, argv, "h:r:k:o:R:f:b:c:p:A", opts, NULL)) != -1)
+	while((c = getopt_long(argc, argv, "h:r:k:o:R:f:b:c:p:AK:", opts, NULL)) != -1)
 	{
 		switch(c)
 		{
@@ -196,6 +200,7 @@ int cmd_stream(ChiakiLog *log, int argc, char **argv)
 			case 'c': hevc = strcmp(optarg, "hevc") == 0 || strcmp(optarg, "h265") == 0; break;
 			case 'p': login_pin = optarg; break;
 			case 'A': no_audio = true; break;
+			case 'K': keyframe_interval = atoi(optarg); break;
 			default: usage_stream(); return STREAM_EXIT_USAGE;
 		}
 	}
@@ -247,6 +252,13 @@ int cmd_stream(ChiakiLog *log, int argc, char **argv)
 	sa.sa_handler = on_signal;
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
+	// SIGUSR1: the server wants a keyframe (an RTMP target (re)joined the stream).
+	// Blocked here, before libchiaki starts its threads, so no thread is interrupted by
+	// it; the main loop below picks it up with sigtimedwait().
+	sigset_t idr_set;
+	sigemptyset(&idr_set);
+	sigaddset(&idr_set, SIGUSR1);
+	pthread_sigmask(SIG_BLOCK, &idr_set, NULL);
 
 	StreamCtx *ctx = calloc(1, sizeof(StreamCtx));
 	ctx->log = log;
@@ -312,6 +324,12 @@ int cmd_stream(ChiakiLog *log, int argc, char **argv)
 	uint64_t last_stats = start;
 	uint64_t prev_frames = 0, prev_bytes = 0;
 	bool stop_requested = false;
+	// The PS5 only sends keyframes on request. Streaming platforms (Twitch, YouTube, Instagram)
+	// expect one every 2-4 s, so with pass-through video we ask for them on a timer.
+	uint64_t keyframe_interval_us = keyframe_interval > 0 && keyframe_interval <= 30 ? (uint64_t)keyframe_interval * 1000000ull : 0;
+	uint64_t last_keyframe_req = start;
+	if(keyframe_interval_us)
+		CHIAKI_LOGI(log, "Requesting a keyframe every %d s", keyframe_interval);
 
 	while(!atomic_load(&ctx->quit))
 	{
@@ -326,6 +344,21 @@ int cmd_stream(ChiakiLog *log, int argc, char **argv)
 		}
 
 		bool connected = atomic_load(&ctx->connected);
+		static const struct timespec no_wait = { 0, 0 };
+		if(sigtimedwait(&idr_set, NULL, &no_wait) == SIGUSR1)
+		{
+			if(connected && !stop_requested)
+			{
+				CHIAKI_LOGI(log, "Keyframe requested by the server");
+				chiaki_session_request_idr(&ctx->session);
+				last_keyframe_req = now;
+			}
+		}
+		if(keyframe_interval_us && connected && !stop_requested && now - last_keyframe_req >= keyframe_interval_us)
+		{
+			chiaki_session_request_idr(&ctx->session);
+			last_keyframe_req = now;
+		}
 		if(!connected && !stop_requested && now - start > CONNECT_TIMEOUT_US)
 		{
 			CHIAKI_LOGE(log, "Timed out connecting to the console");
